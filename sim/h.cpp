@@ -2,7 +2,8 @@
 // Raster driver: Vsimtop FORMAT [vsync-high]
 // stdin: one line per vertical period (frame, or field when interlaced), "save
 // r0..r7"; stdout: the rgb24 picture after each saved one. Interlaced fields
-// are woven.
+// are woven. The input is a luma ramp across the character screen, black at the
+// left.
 #include "Vsimtop.h"
 #include "verilated.h"
 #include <algorithm>
@@ -66,6 +67,10 @@ int main(int argc, char **argv) {
       t.hs = !(c < f->hsync);
       t.av = l >= first && l < first + lines && c >= f->hstart &&
              c < f->hstart + f->w;
+      t.yi = t.av ? std::clamp((c - f->hstart - f->w % 640 / 2) * 1024 /
+                                   (f->w - f->w % 640),
+                               0, 1023)
+                  : 0;
       t.clk = 0, t.eval(), t.clk = 1, t.eval();
       if (t.avo && x < f->w && row < lines) {
         const float Y = t.yo / 4.f, U = t.vo / 4.f - 128, V = t.uo / 4.f - 128;

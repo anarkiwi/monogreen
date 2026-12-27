@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 # SPDX-License-Identifier: GPL-3.0-only
-"""Simulate one piece and save the last picture: still.py PIECE(0-3) PERIODS OUT.ppm [FORMAT] [vsync-high]
+"""Simulate one piece and save the last picture: still.py PIECE(0-7) PERIODS OUT.ppm [FORMAT] [vsync-high]
 
 A period is a frame, or a field in an interlaced format. FORMAT is a key of SIZES.
 """
@@ -21,9 +21,13 @@ SIZES = {
 }
 PIECES = [
     (0, 900, 0, 900, 300, 600, 2, 1023),
-    (300, 900, 256, 420, 300, 600, 2, 1023),
-    (600, 1023, 300, 0, 300, 600, 2, 1023),
-    (900, 900, 0, 0, 0, 600, 2, 1023),
+    (150, 900, 256, 420, 300, 600, 2, 1023),
+    (300, 1023, 300, 0, 300, 600, 2, 1023),
+    (420, 1023, 0, 900, 300, 600, 0, 1023),
+    (550, 1023, 0, 900, 300, 600, 0, 1023),
+    (680, 1023, 256, 600, 600, 600, 2, 1023),
+    (810, 700, 0, 900, 0, 600, 0, 1023),
+    (1000, 900, 0, 900, 300, 600, 0, 1023),
 ]
 
 

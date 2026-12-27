@@ -10,7 +10,7 @@
 -- 640x200 dots, scaled by whole pixels to each format (raster_of) with black borders. Cells are
 -- updated below the picture, so no character ever tears.
 -- P1 piece  P2 step rate  P3 shape  P4 density  P5 phosphor  P6 scanline gap
--- S7 strike (either edge)  S8 auto strike  S9 hold  S11 clear  P12 level
+-- S7 strike (either edge)  S8 auto strike  S9 hold  S10 input gate  S11 clear  P12 level
 library ieee;
 use ieee.std_logic_1164.all;
 use ieee.numeric_std.all;
@@ -30,9 +30,10 @@ architecture monogrid of program_top is
   type t_ram4 is array (0 to 2047) of std_logic_vector(3 downto 0);
   signal m_cur, m_prev : t_ram8 := (others => (others => '0'));
   signal m_age : t_ram4 := (others => (others => '1'));
+  signal m_luma : t_ram4 := (others => (others => '0'));
   signal rom : t_rom := C_ROM;
   signal q_cur, q_prev, q_rom, w_cur, w_prev : byte := (others => '0');
-  signal q_age, w_age : std_logic_vector(3 downto 0) := (others => '0');
+  signal q_luma, q_age, w_age : std_logic_vector(3 downto 0) := (others => '0');
   signal r_addr, w_addr, e_addr : unsigned(10 downto 0) := (others => '0');
   signal rom_addr : unsigned(9 downto 0) := (others => '0');
   signal we : std_logic := '0';
@@ -79,7 +80,15 @@ architecture monogrid of program_top is
   type t_sync is array (0 to C_PROCESSING_DELAY_CLKS - 1) of std_logic_vector(3 downto 0);
   signal sync : t_sync := (others => (others => '1'));
   -- engine
-  signal busy, step, strike, s7_d, hit, nbon, alive, l_old, c_on : std_logic := '0';
+  constant RINGS   : natural := 0;
+  constant WEAVE   : natural := 1;
+  constant DRIFT   : natural := 2;
+  constant CIRCUIT : natural := 3;
+  constant SWELL   : natural := 4;
+  constant PLUME   : natural := 5;
+  constant LISTING : natural := 6;
+  constant MIRROR  : natural := 7;
+  signal busy, step, strike, s7_d, hit, rare, gate : std_logic := '0';
   signal st : integer range 0 to 12 := 0;
   signal n : unsigned(10 downto 0) := (others => '0');
   signal x : unsigned(6 downto 0) := (others => '0');
@@ -88,12 +97,49 @@ architecture monogrid of program_top is
   signal d, t, v, w : unsigned(7 downto 0) := (others => '0');
   signal fcnt : unsigned(3 downto 0) := (others => '0');
   signal agediv : unsigned(2 downto 0) := (others => '0');
-  signal age_en, inv : std_logic := '0';
-  signal c_cur, c_prev, nb, g_ring, g_weave, g_ca, g_drift, g_new : byte := (others => '0');
+  signal age_en, inv, side : std_logic := '0';
+  signal c_cur, c_prev, nb, g_ring, g_weave, g_drift, g_circuit, g_swell, g_plume, g_list, g_mirror, g_new : byte
+    := (others => '0');
+  signal left_old, left_new : byte := (others => '0');  -- the cell to the left, before and after this pass
   signal c_age : unsigned(3 downto 0) := (others => '0');
   signal lfsr : std_logic_vector(15 downto 0) := x"ACE1";
+  signal rnd : std_logic_vector(15 downto 0) := (others => '0');
   signal seed : unsigned(5 downto 0) := (others => '0');
-  signal piece, shape : unsigned(1 downto 0) := (others => '0');
+  signal piece : unsigned(2 downto 0) := (others => '0');
+  signal shape : unsigned(1 downto 0) := (others => '0');
+  signal wave1, wave2, height : unsigned(7 downto 0) := (others => '0');
+  signal above : signed(9 downto 0) := (others => '0');  -- dots from the foot of the cell up to the wave
+  signal text_line : std_logic_vector(7 downto 0) := (others => '0');
+  signal c_luma : std_logic_vector(3 downto 0) := (others => '0');
+  -- input luma, sampled once per cell
+  signal l_run : std_logic := '0';
+  signal l_ph : integer range 0 to 23 := 0;
+  signal l_col : unsigned(6 downto 0) := (others => '0');
+  signal l_avg : unsigned(9 downto 0) := (others => '0');
+
+  -- Line glyphs carry their open sides in the low bits.
+  constant C_LINES : std_logic_vector(2 downto 0) := "101";
+  constant NORTH : natural := 3;
+  constant SOUTH : natural := 2;
+  constant EAST  : natural := 1;
+  constant WEST  : natural := 0;
+  function opens(g : byte; side : natural) return std_logic is
+  begin
+    if g(6 downto 4) = C_LINES then return g(side); else return '0'; end if;
+  end function;
+
+  function triangle(a : unsigned(7 downto 0)) return unsigned is
+  begin
+    if a(7) = '1' then return '0' & not a(6 downto 0); else return '0' & a(6 downto 0); end if;
+  end function;
+
+  -- Glyphs from dark to bright, 16 per shape.
+  type t_tone is array (0 to 63) of integer range 0 to 127;
+  constant C_TONE : t_tone := (
+    0, 0, 16, 19, 32, 33, 34, 38, 35, 64, 66, 67, 71, 65, 8, 8,
+    0, 0, 1, 1, 2, 2, 3, 3, 4, 4, 5, 5, 6, 6, 7, 8,
+    48, 49, 50, 52, 56, 51, 60, 53, 58, 54, 57, 55, 59, 61, 62, 63,
+    80, 81, 82, 84, 88, 83, 92, 85, 90, 86, 89, 87, 91, 93, 94, 95);
 
   type t_lvl is array (0 to 15) of integer range 0 to 31;
   constant C_DECAY : t_lvl := (20, 15, 12, 10, 8, 7, 6, 5, 4, 4, 3, 3, 2, 2, 1, 0);
@@ -118,6 +164,7 @@ begin
       q_cur <= m_cur(to_integer(r_addr));
       q_prev <= m_prev(to_integer(r_addr));
       q_age <= m_age(to_integer(r_addr));
+      q_luma <= m_luma(to_integer(r_addr));
       q_rom <= rom(to_integer(rom_addr));
     end if;
   end process;
@@ -144,6 +191,22 @@ begin
           ph <= 0; col <= col + 1;
           if col = 79 then run <= '0'; end if;
         else ph <= ph + 1; end if;
+      end if;
+
+      -- input luma: one low-passed sample near the middle of each cell, over the cell's own pixels
+      l_avg <= l_avg - shift_right(l_avg, 2) + shift_right(unsigned(data_in.y), 2);
+      if (sol and ras.delay = 0) or (hold_off /= 0 and hold_off = 8 * (3 - ras.xw)) then
+        l_run <= '1'; l_ph <= 0; l_col <= (others => '0');
+      elsif sol then
+        l_run <= '0';
+      elsif l_run = '1' then
+        if l_ph = 8 * ras.xw - 1 then
+          l_ph <= 0; l_col <= l_col + 1;
+          if l_col = 79 then l_run <= '0'; end if;
+        else l_ph <= l_ph + 1; end if;
+      end if;
+      if l_run = '1' and l_ph = 4 * ras.xw + 2 and win = '1' and rowpix = 4 and vsub < ras.inc then
+        m_luma(to_integer(base + l_col)) <= std_logic_vector(l_avg(9 downto 6));
       end if;
 
       -- vertical: either edge of vsync restarts the raster, because its polarity follows the source and
@@ -206,13 +269,16 @@ begin
   data_out.field_n <= sync(C_PROCESSING_DELAY_CLKS - 1)(0);
 
   p_engine : process(clk)
-    variable r3 : std_logic_vector(2 downto 0);
+    variable sum : unsigned(8 downto 0);
+    variable e, s, turn : std_logic;
+    variable xw, tw : unsigned(7 downto 0);
+    variable final : byte;
   begin
     if rising_edge(clk) then
       we <= '0';
       if start = '1' then
         busy <= '1'; st <= 0; n <= (others => '0'); x <= (others => '0'); y <= (others => '0');
-        piece <= unsigned(registers_in(0)(9 downto 8)); shape <= unsigned(registers_in(2)(9 downto 8));
+        piece <= unsigned(registers_in(0)(9 downto 7)); shape <= unsigned(registers_in(2)(9 downto 8));
         step <= '0'; strike <= '0';
         s7_d <= registers_in(6)(0);
         if s7_d /= registers_in(6)(0) then strike <= '1'; seed <= unsigned(lfsr(5 downto 0)); end if;
@@ -228,64 +294,131 @@ begin
           when "10" => age_en <= agediv(0) and agediv(1); when others => age_en <= agediv(0) and agediv(1) and agediv(2);
         end case;
       elsif busy = '1' then
+        lfsr <= lfsr(14 downto 0) & (lfsr(15) xor lfsr(13) xor lfsr(12) xor lfsr(10));
         if st = 12 then st <= 0; else st <= st + 1; end if;
         case st is
           when 0 => e_addr <= n;
             if x >= 40 then dx <= x - 40; else dx <= 39 - x; end if;
             if y >= 12 then dy <= "00" & (y - 12); else dy <= "00" & (12 - y); end if;
           when 1 => d <= ('0' & dx) + (dy(6 downto 0) & '0');
-            lfsr <= lfsr(14 downto 0) & (lfsr(15) xor lfsr(13) xor lfsr(12) xor lfsr(10));
+            xw := '0' & x; tw := t(6 downto 0) & '0';
+            case shape is
+              when "00" => wave1 <= shift_left(xw, 1) + tw; wave2 <= shift_left(xw, 1) + xw - t;
+              when "01" => wave1 <= shift_left(xw, 2) + tw; wave2 <= xw - t;
+              when "10" => wave1 <= shift_left(xw, 2) + xw + tw; wave2 <= shift_left(xw, 1) - t;
+              when others => wave1 <= shift_left(xw, 3) + tw; wave2 <= shift_left(xw, 1) + xw - t;
+            end case;
           when 2 =>
             case shape is
               when "00" => v <= d - t; when "01" => v <= (d(6 downto 0) & '0') - t;
               when "10" => v <= (d xor ('0' & dx)) - t; when others => v <= (d(5 downto 0) & "00") - t;
             end case;
             w <= (('0' & x) + t) xor (("00" & y & '0') + ('0' & t(7 downto 1)));
-          when 3 => if piece = 2 then e_addr <= n + 1;
-                    elsif y = 24 then e_addr <= n + 1; else e_addr <= n + 80; end if;
+            rnd <= lfsr;
+          when 3 =>
+            -- Plume spreads sideways away from the centre, or rises
+            case shape is
+              when "00" => side <= rnd(8) and rnd(10);
+              when "01" => side <= rnd(8);
+              when "10" => side <= rnd(8) or rnd(10);
+              when others => side <= rnd(8) and rnd(10) and rnd(12);
+            end case;
+            if piece = DRIFT then e_addr <= n + 1;
+            elsif piece = CIRCUIT then e_addr <= n - 80;
+            elsif piece = PLUME and x < 40 and (y = 24 or (rnd(8) and (rnd(10) or shape(0))) = '1') then e_addr <= n + 1;
+            else e_addr <= n + 80; end if;
           when 4 => c_cur <= q_cur; c_prev <= q_prev; c_age <= unsigned(q_age);
-            if unsigned(lfsr(7 downto 0)) <= unsigned(registers_in(3)(9 downto 2)) then hit <= '1'; else hit <= '0'; end if;
-            if q_cur(6 downto 0) = "0000000" then c_on <= '0'; else c_on <= '1'; end if;
+            if unsigned(rnd(7 downto 0)) <= unsigned(registers_in(3)(9 downto 2)) then hit <= '1'; else hit <= '0'; end if;
+            if rnd(15 downto 13) = "000" then rare <= '1'; else rare <= '0'; end if;
+            c_luma <= q_luma;
+            sum := ('0' & triangle(wave1)) + ('0' & triangle(wave2));
+            height <= resize(sum - shift_right(sum, 2), 8);
           when 5 =>
             if dx > (dy(5 downto 0) & '0') and v(2 downto 0) /= 7 then g_ring <= v(3) & "0001" & std_logic_vector(v(2 downto 0) + 1);
             else g_ring <= v(3) & std_logic_vector(resize(v(2 downto 0), 7) + 1); end if;
             if (shape(0) and w(4)) = '1' or w(3) = '1' then g_weave <= x"00";
             else g_weave <= "0010" & std_logic_vector(w(2 downto 1) & w(5) & w(0)); end if;
+            above <= signed("00" & height) - signed("00" & (to_unsigned(24, 5) - y) & "000");
           when 7 => nb <= q_cur;
-            if q_cur(6 downto 0) = "0000000" then nbon <= '0'; else nbon <= '1'; end if;
+            if x = 0 and y = 24 then text_line <= rnd(7 downto 0); end if;
           when 8 =>
-            r3 := l_old & c_on & nbon;
-            case shape is
-              when "00" => alive <= l_old xor nbon;                    -- rule 90
-              when "01" => alive <= l_old xor (c_on or nbon);          -- rule 30
-              when "10" => alive <= l_old xor c_on xor nbon;           -- rule 150
-              when others => alive <= (c_on or nbon) and not (l_old and c_on and nbon); -- rule 110
-            end case;
             if (y(3 downto 0) xor t(5 downto 2)) < (shape & "11") then
               g_drift <= "00010" & std_logic_vector(y(2 downto 0) + t(2 downto 0));
             else g_drift <= x"00"; end if;
+
+            -- Circuit: a cell always meets the lines arriving from above and from the left; now and
+            -- then it chooses new ways out
+            turn := rnd(8) and rnd(10);
+            case shape is
+              when "00" => e := rnd(9); s := rnd(11);
+              when "01" => e := rnd(9) or rnd(12); s := rnd(11) or rnd(8);
+              when "10" => e := opens(left_new, EAST) xor turn; s := opens(nb, SOUTH) xor (rnd(9) and rnd(11));
+              when others => e := rnd(9); s := not rnd(9);
+            end case;
+            if (hit and rare) = '0' then e := opens(c_cur, EAST); s := opens(c_cur, SOUTH); end if;
+            if x = 79 then e := '0'; end if;
+            if y = 24 then s := '0'; end if;
+            g_circuit <= c_cur;
+            if (hit and rare) = '1' or c_cur(6 downto 4) = C_LINES
+              or (x /= 0 and opens(left_new, EAST) = '1') or (y /= 0 and opens(nb, SOUTH) = '1') then
+              g_circuit <= (c_cur(7) and not (hit and rare)) & C_LINES & "00" & e & '0';
+              g_circuit(SOUTH) <= s;
+              if y /= 0 then g_circuit(NORTH) <= opens(nb, SOUTH); end if;
+              if x /= 0 then g_circuit(WEST) <= opens(left_new, EAST); end if;
+            end if;
+
+            -- Swell: bars of eighths at the surface, thinner textures with depth
+            if above <= 0 then g_swell <= x"00";
+            elsif above < 8 then g_swell <= "00000" & std_logic_vector(above(2 downto 0));
+            elsif above < 24 then g_swell <= x"08";
+            elsif above < 56 then g_swell <= x"40";
+            elsif above < 104 then g_swell <= "00010" & std_logic_vector(wave1(4 downto 2));
+            else g_swell <= x"10"; end if;
+
+            -- Plume: glyphs leave a vent at the bottom centre, and thin out as they travel
+            if y = 24 and x >= 38 and x < 42 then g_plume <= t(4) & "1000" & std_logic_vector(t(3 downto 1));
+            elsif (rare and not hit) = '1' then g_plume <= x"00";
+            elsif x >= 40 and (side = '1' or y = 24) then g_plume <= left_old;
+            else g_plume <= nb; end if;
+
+            g_mirror <= std_logic_vector(to_unsigned(C_TONE(to_integer(shape & unsigned(c_luma))), 8));
           when 9 =>
-            if y /= 24 then g_ca <= nb;
-            elsif alive = '1' or (strike = '1' and x = seed) then g_ca <= "0011" & l_old & c_on & nbon & '1';
-            else g_ca <= x"00"; end if;
             if x /= 79 then g_drift <= nb; end if;
-            if x = 79 then l_old <= '0'; else l_old <= c_on; end if;
+            -- Listing: lines scroll up; each new one has its own indent, length and, rarely, reverse
+            if y /= 24 then g_list <= nb;
+            elsif x < unsigned(text_line(1 downto 0)) & "00" or x > unsigned(text_line(6 downto 2)) & "11" or hit = '0'
+              or rare = '1' then g_list <= (text_line(7) and text_line(4) and text_line(2)) & "0000000";
+            else
+              g_list <= (text_line(7) and text_line(4) and text_line(2)) & "010" & rnd(11 downto 8);
+              case shape is
+                when "00" => null;
+                when "01" => g_list(5 downto 4) <= "11";
+                when "10" => g_list(6 downto 4) <= "000";
+                when others => g_list(6 downto 4) <= C_LINES;
+              end case;
+            end if;
+            gate <= step and (not registers_in(6)(3) or c_luma(3));
             inv <= strike and (x(4) xor seed(0)) and (y(3) xor seed(1)) and (x(3) or seed(2));
           when 10 =>
             g_new <= c_cur;
-            if step = '1' then
-              case piece is
-                when "00" => if hit = '1' then g_new <= g_ring; end if;
-                when "01" => if hit = '1' then g_new <= g_weave; end if;
-                when "10" => g_new <= g_drift;
-                when others => g_new <= g_ca;
+            if gate = '1' then
+              case to_integer(piece) is
+                when RINGS => if hit = '1' then g_new <= g_ring; end if;
+                when WEAVE => if hit = '1' then g_new <= g_weave; end if;
+                when DRIFT => g_new <= g_drift;
+                when CIRCUIT => g_new <= g_circuit;
+                when SWELL => if hit = '1' then g_new <= g_swell; end if;
+                when PLUME => g_new <= g_plume;
+                when LISTING => g_new <= g_list;
+                when others => if hit = '1' then g_new <= g_mirror; end if;
               end case;
             end if;
           when 11 =>
-            w_addr <= n; we <= '1';
-            w_cur <= (g_new(7) xor inv) & g_new(6 downto 0);
-            if registers_in(6)(4) = '1' then w_cur <= x"00"; end if;
-            if (g_new(7) xor inv) & g_new(6 downto 0) /= c_cur then
+            w_addr <= n; we <= '1'; left_old <= c_cur;
+            final := (g_new(7) xor inv) & g_new(6 downto 0);
+            if registers_in(6)(4) = '1' then final := x"00"; end if;
+            left_new <= final; w_cur <= final;
+            if final /= c_cur then
               w_prev <= c_cur; w_age <= x"0";
             else
               w_prev <= c_prev;

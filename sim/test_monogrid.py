@@ -18,10 +18,11 @@ DOTS = {
     "576i": (1, 2, 40, 88),
     "480i": (1, 2, 40, 40),
 }
-STRIKE, HOLD, CLEAR = 1, 4, 16
+STRIKE, HOLD, GATE, CLEAR = 1, 4, 8, 16
+CIRCUIT, MIRROR = 3, 7
 REFERENCE = "480p"
-# periods each piece runs: Drift and Automaton enter from an edge
-RUN = (6, 6, 20, 20)
+# periods each piece runs: Drift, Plume and Listing enter from an edge
+RUN = (6, 6, 20, 6, 6, 30, 30, 6)
 
 
 def running(piece):
@@ -60,7 +61,7 @@ def dots(img, fmt):
     return lit(img)[top : top + 200 * down : down, left : left + 640 * across : across]
 
 
-@pytest.mark.parametrize("piece", range(4))
+@pytest.mark.parametrize("piece", range(len(PIECES)))
 @pytest.mark.parametrize("fmt", [f for f in DOTS if f != REFERENCE])
 def test_every_format_shows_the_same_dots(piece, fmt):
     reference = dots(picture(piece, REFERENCE), REFERENCE)
@@ -98,3 +99,32 @@ def test_strike_inverts_whole_cells_under_hold():
     after = dots(picture(0, "480p", tail=(struck,) * 2), "480p")
     changed = (before != after).reshape(25, 8, 80, 8).mean((1, 3))
     assert set(np.unique(changed)) == {0.0, 1.0}
+
+
+def unstruck(piece, periods, fmt="480p", toggles=0, shape=0):
+    """The dots of a piece run without strikes, then held."""
+    regs = (PIECES[piece][0], 1023, shape, 1023, 0, 600, toggles, 1023)
+    raw = simulate([regs] * periods + [held(regs)] * 2, fmt)
+    return dots(np.frombuffer(raw, np.uint8).reshape(*SIZES[fmt][::-1], 3), fmt)
+
+
+@pytest.mark.parametrize("shape", [0, 256, 512, 768])
+def test_circuit_lines_join_across_cells(shape):
+    cells = unstruck(CIRCUIT, 12, shape=shape)
+    assert 0.02 < cells.mean() < 0.98
+    np.testing.assert_array_equal(cells[:, 7:-1:8], cells[:, 8::8])
+    np.testing.assert_array_equal(cells[7:-1:8], cells[8::8])
+
+
+@pytest.mark.parametrize("fmt", ["1080p", "1080i", "720p", "576p", "480i"])
+def test_mirror_follows_input_luma(fmt):
+    columns = unstruck(MIRROR, 6, fmt, shape=256).reshape(25, 8, 80, 8).mean((0, 1, 3))
+    assert columns[0] == 0 and columns[-1] == 1
+    assert (np.diff(columns) >= 0).all()
+
+
+@pytest.mark.parametrize("piece", range(len(PIECES)))
+def test_input_gate_keeps_dark_input_unchanged(piece):
+    gated = unstruck(piece, 30, toggles=GATE)
+    assert not gated[:, :320].any()
+    assert gated[:, 320:].any()

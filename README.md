@@ -1,7 +1,7 @@
 # Monogrid
 
 An 80x25 green character screen for the [LZX Videomancer](https://lzxindustries.net/products/videomancer):
-a visual instrument with memory, phosphor glow, four pieces, and strikes that edit the picture. Inspired
+a visual instrument with memory, phosphor glow, eight pieces, and strikes that edit the picture. Inspired
 by the look of Robert Henke's [CBM 8032 AV](https://roberthenke.com/concerts/cbm8032av.html); he is not
 involved.
 
@@ -13,7 +13,7 @@ developed from this repository either way. **The picture flickers and strikes fl
 
 ## Try it
 
-You need a Videomancer with a valid video input, which it uses only for sync, and
+You need a Videomancer with a valid video input, for sync and for the parts that follow the picture, and
 [LZX Connect](https://lzxindustries.net/connect).
 
 1. Turn on **Developer Mode** in the Videomancer's SYSTEM menu. Without it the unit refuses this build,
@@ -25,18 +25,29 @@ You need a Videomancer with a valid video input, which it uses only for sync, an
 
 | Control | Function |
 | --- | --- |
-| P1 | Piece: Rings, Weave, Drift, Automaton |
+| P1 | Piece, see below |
 | P2 | Step rate |
 | P3 | Shape: 4 variants per piece |
-| P4 | Density: share of cells updated per step (Rings and Weave) |
+| P4 | Density: share of cells that change per step; ink in Listing, thinning in Plume, unused in Drift |
 | P5 | Phosphor length |
 | P6 | Scanline depth (not at 480i or 576i) |
 | S7 | Strike, on either edge |
 | S8 | Strike every 16 steps |
 | S9 | Hold |
-| S10 | Unused |
+| S10 | Input gate: cells change only where the input is bright |
 | S11 | Clear |
 | P12 | Level, fades to black |
+
+| Piece | |
+| --- | --- |
+| Rings | Bars moving out from the centre |
+| Weave | Diagonal bands of line characters |
+| Drift | Textures sliding left |
+| Circuit | Lines that reroute themselves and always join up |
+| Swell | A wave surface with thinner textures below |
+| Plume | Characters rising and spreading from a vent |
+| Listing | A scrolling printout |
+| Mirror | The input picture, drawn in characters |
 
 Tested on hardware over HDMI in and out; see [docs/hardware.md](docs/hardware.md) for each format. Reports from analog, dual
 and standalone routing are especially useful: please
