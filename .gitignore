@@ -1,0 +1,4 @@
+sim/build/
+*.ppm
+/captures/
+__pycache__/
