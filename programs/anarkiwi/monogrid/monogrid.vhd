@@ -107,7 +107,9 @@ begin
       else
         ph <= 0; col <= (others => '0');
       end if;
-      if r_vs = '0' then
+      -- Either edge of vsync restarts the raster: its polarity follows the source, and both
+      -- edges fall in vertical blanking.
+      if r_vs /= data_in.vsync_n then
         line <= (others => '0'); win <= '0'; base <= (others => '0'); vsub <= 0; rowpix <= "000";
       elsif eol = '1' then
         line <= line + 1;

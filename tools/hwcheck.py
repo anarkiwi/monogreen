@@ -53,11 +53,10 @@ def stream(shell, path):
 def restore(shell, manual):
     """Load Passthru and put the manual values back.
 
-    After a rejected stream the FPGA stays in ``error`` and a load of the last library program is
-    acknowledged but does nothing, so another program is loaded first.
+    A stream, accepted or not, does not change which library program the device takes as loaded, and
+    loading that one again is acknowledged but does nothing, so another program is loaded first.
     """
-    if shell.command("fpga", "status").json()["state"] == "error":
-        shell.load_program("Colorbars")
+    shell.load_program("Colorbars")
     shell.load_program("Passthru")
     apply(shell, dict(enumerate(manual, 1)))
 

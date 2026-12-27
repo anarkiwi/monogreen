@@ -7,7 +7,7 @@ Goal: a public submission to `lzxindustries/videomancer-community-programs`.
 
 ## State on 2026-12-27
 
-**Never run on hardware.** Simulated at 1080p, and built with videomancer-sdk
+**Runs on hardware at 1080p30 HDMI** ([docs/hardware.md](docs/hardware.md)). Built with videomancer-sdk
 (checkout of 2026-12-19). Internal name was `petgrid`.
 
 | Variant | Fmax MHz | Needed | Logic cells / 7680 | Block RAM / 32 |
@@ -71,10 +71,10 @@ works over the edit, so the order of events shapes the picture.
 
 ## Do next, in order
 
-1. **Hardware smoke test at 1080p30 HDMI.** The program needs a valid input
+1. **Done. Hardware smoke test at 1080p30 HDMI.** The program needs a valid input
    for sync. It should fill the frame with 40-line black borders. Check all
    four pieces, S7, S11, and P12 to black.
-2. **Settle chroma order.** Expected colour is about RGB(48, 250, 100) on lit
+2. **Done: `C_SWAP_UV = true` is right. Settle chroma order.** Expected colour is about RGB(48, 250, 100) on lit
    lines. `C_SWAP_UV = true` drives `.u` with Cr. The sources disagree:
    czartroniks' Invaders and Matrix Rain call the swap hardware-confirmed;
    danyel's `ca_common.vhd` says SDK colorbars use u = Cb; syncsummoner's

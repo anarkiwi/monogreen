@@ -5,9 +5,14 @@
 #include "verilated.h"
 #include <algorithm>
 #include <cstdio>
+#include <cstring>
 #include <vector>
-int main(int argc, char **) {
-  const bool swap = argc > 1;
+int main(int argc, char **argv) {
+  bool swap = false, vsync_high = false;
+  for (int i = 1; i < argc; i++) {
+    swap |= !strcmp(argv[i], "swap");
+    vsync_high |= !strcmp(argv[i], "vsync-high");
+  }
   Vsimtop t;
   int s, r[8];
   std::vector<unsigned char> f(1920 * 1080 * 3);
@@ -25,7 +30,7 @@ int main(int argc, char **) {
     size_t p = 0;
     for (int l = 0; l < 1125; l++)
       for (int c = 0; c < 2200; c++) {
-        t.vs = !(l < 5);
+        t.vs = (l < 5) == vsync_high;
         t.hs = !(c < 44);
         t.av = (l >= 41 && l < 1121 && c >= 192 && c < 2112);
         t.clk = 0;
