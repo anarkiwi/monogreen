@@ -22,8 +22,7 @@ use work.monogreen_rom_pkg.all;
 
 architecture monogreen of program_top is
   constant C_PROCESSING_DELAY_CLKS : integer := 32;
-  -- Sources disagree on whether the hardware swaps the two chroma channels
-  -- (see HANDOFF.md). true = drive .u with Cr and .v with Cb. Settle by capture.
+  -- The hardware takes Cr on .u and Cb on .v; see docs/hardware.md.
   constant C_SWAP_UV : boolean := true;
   subtype byte is std_logic_vector(7 downto 0);
   type t_ram8 is array (0 to 2047) of byte;
@@ -81,8 +80,8 @@ architecture monogreen of program_top is
   signal sync : t_sync := (others => (others => '1'));
   -- engine
   constant RINGS   : natural := 0;
-  constant WEAVE   : natural := 1;
-  constant DRIFT   : natural := 2;
+  constant SPIRALS : natural := 1;
+  constant PLASMA  : natural := 2;
   constant CIRCUIT : natural := 3;
   constant SWELL   : natural := 4;
   constant PLUME   : natural := 5;
@@ -94,11 +93,11 @@ architecture monogreen of program_top is
   signal x : unsigned(6 downto 0) := (others => '0');
   signal y : unsigned(4 downto 0) := (others => '0');
   signal dx, dy : unsigned(6 downto 0) := (others => '0');
-  signal d, t, v, w : unsigned(7 downto 0) := (others => '0');
+  signal d, t, v : unsigned(7 downto 0) := (others => '0');
   signal fcnt : unsigned(3 downto 0) := (others => '0');
   signal agediv : unsigned(2 downto 0) := (others => '0');
   signal age_en, inv, side : std_logic := '0';
-  signal c_cur, c_prev, nb, g_ring, g_weave, g_drift, g_circuit, g_swell, g_plume, g_list, g_mirror, g_new : byte
+  signal c_cur, c_prev, nb, nb2, g_ring, g_spiral, g_circuit, g_swell, g_plume, g_list, g_tone, g_new : byte
     := (others => '0');
   signal left_old, left_new : byte := (others => '0');  -- the cell to the left, before and after this pass
   signal c_age : unsigned(3 downto 0) := (others => '0');
@@ -111,6 +110,29 @@ architecture monogreen of program_top is
   signal above : signed(9 downto 0) := (others => '0');  -- dots from the foot of the cell up to the wave
   signal text_line : std_logic_vector(7 downto 0) := (others => '0');
   signal c_luma : std_logic_vector(3 downto 0) := (others => '0');
+  -- Working memory. Each piece uses its own part:
+  --   0 to 79   Spirals: the row above before this pass.  Plasma: the column buffer
+  --   128..152  Plasma: the row buffer
+  --   192..255  Rings, Swell: how far strikes have moved each 8x8 block in time
+  type t_aux is array (0 to 255) of byte;
+  signal m_aux : t_aux := (others => (others => '0'));
+  signal a_addr, a_waddr : unsigned(7 downto 0) := (others => '0');
+  signal a_we : std_logic := '0';
+  signal q_aux, a_wdata : byte := (others => '0');
+  signal tb, moved : unsigned(7 downto 0) := (others => '0');  -- block time, and its offset from t
+  signal nucleus, renew, patch : std_logic := '0';
+  signal patch_x : unsigned(2 downto 0) := (others => '0');
+  signal patch_y : unsigned(1 downto 0) := (others => '0');
+  -- Plasma: wave phases for this cell, this row and this step, and the buffers' values
+  type t_phase is array (0 to 3) of unsigned(7 downto 0);
+  signal px, py, pt : t_phase := (others => (others => '0'));
+  signal bx, by, wx, wy : unsigned(7 downto 0) := (others => '0');
+  signal phrase, preset : unsigned(1 downto 0) := (others => '0');
+  signal tone_in : unsigned(3 downto 0) := (others => '0');
+  -- Per preset: two steps per column, two per row, and four per step of the piece
+  type t_steps is array (0 to 3, 0 to 7) of natural range 0 to 15;
+  constant C_WAVES : t_steps := (
+    (2, 3, 6, 5, 2, 1, 3, 1), (4, 1, 9, 4, 1, 2, 2, 3), (5, 2, 7, 10, 3, 1, 1, 2), (3, 7, 4, 11, 1, 3, 2, 1));
   -- input luma, sampled once per cell
   signal l_run : std_logic := '0';
   signal l_ph : integer range 0 to 23 := 0;
@@ -126,6 +148,17 @@ architecture monogreen of program_top is
   function opens(g : byte; side : natural) return std_logic is
   begin
     if g(6 downto 4) = C_LINES then return g(side); else return '0'; end if;
+  end function;
+
+  -- Spirals glyphs carry the shape, then the phase, in the low bits.
+  constant C_CYCLE : std_logic_vector(1 downto 0) := "11";
+  function in_cycle(g : byte) return boolean is
+  begin
+    return g(6 downto 5) = C_CYCLE;
+  end function;
+  function at_phase(g : byte; p : unsigned(2 downto 0)) return boolean is
+  begin
+    return in_cycle(g) and unsigned(g(2 downto 0)) = p;
   end function;
 
   function triangle(a : unsigned(7 downto 0)) return unsigned is
@@ -166,6 +199,8 @@ begin
       q_age <= m_age(to_integer(r_addr));
       q_luma <= m_luma(to_integer(r_addr));
       q_rom <= rom(to_integer(rom_addr));
+      if a_we = '1' then m_aux(to_integer(a_waddr)) <= a_wdata; end if;
+      q_aux <= m_aux(to_integer(a_addr));
     end if;
   end process;
 
@@ -273,18 +308,30 @@ begin
     variable e, s, turn : std_logic;
     variable xw, tw : unsigned(7 downto 0);
     variable final : byte;
+    variable ahead : unsigned(2 downto 0);
+    variable both : unsigned(7 downto 0);
   begin
     if rising_edge(clk) then
-      we <= '0';
+      we <= '0'; a_we <= '0';
       if start = '1' then
         busy <= '1'; st <= 0; n <= (others => '0'); x <= (others => '0'); y <= (others => '0');
         piece <= unsigned(registers_in(0)(9 downto 7)); shape <= unsigned(registers_in(2)(9 downto 8));
-        step <= '0'; strike <= '0';
+        preset <= unsigned(registers_in(2)(9 downto 8)) xor phrase;
+        step <= '0'; strike <= '0'; renew <= '0';
         s7_d <= registers_in(6)(0);
         if s7_d /= registers_in(6)(0) then strike <= '1'; seed <= unsigned(lfsr(5 downto 0)); end if;
         if registers_in(6)(2) = '0' then
           if fcnt >= not unsigned(registers_in(1)(9 downto 6)) then
             fcnt <= (others => '0'); step <= '1'; t <= t + 1;
+            for i in 0 to 3 loop
+              if i mod 2 = 0 then pt(i) <= pt(i) + C_WAVES(to_integer(preset), 4 + i);
+              else pt(i) <= pt(i) - C_WAVES(to_integer(preset), 4 + i); end if;
+            end loop;
+            if t(6 downto 0) = 127 then
+              phrase <= unsigned(lfsr(1 downto 0)); renew <= '1';
+              if unsigned(lfsr(4 downto 2)) > 4 then patch_x <= unsigned(lfsr(4 downto 2)) - 4; else patch_x <= unsigned(lfsr(4 downto 2)); end if;
+              if lfsr(6 downto 5) = "11" then patch_y <= "01"; else patch_y <= unsigned(lfsr(6 downto 5)); end if;
+            end if;
             if registers_in(6)(1) = '1' and t(3 downto 0) = 15 then strike <= '1'; seed <= unsigned(lfsr(5 downto 0)); end if;
           else fcnt <= fcnt + 1; end if;
         end if;
@@ -300,22 +347,38 @@ begin
           when 0 => e_addr <= n;
             if x >= 40 then dx <= x - 40; else dx <= 39 - x; end if;
             if y >= 12 then dy <= "00" & (y - 12); else dy <= "00" & (12 - y); end if;
+            if piece = SPIRALS then a_addr <= '0' & x;
+            elsif piece = PLASMA then
+              if y = 0 and step = '1' then a_addr <= '0' & (x + 1); else a_addr <= '0' & x; end if;
+            else a_addr <= "11" & y(4 downto 3) & x(6 downto 3); end if;
+            if x = 0 then
+              if y = 0 then py <= (pt(2), pt(3), others => (others => '0')); end if;
+              px <= (pt(0), pt(1), others => (others => '0'));
+            end if;
           when 1 => d <= ('0' & dx) + (dy(6 downto 0) & '0');
-            xw := '0' & x; tw := t(6 downto 0) & '0';
-            case shape is
-              when "00" => wave1 <= shift_left(xw, 1) + tw; wave2 <= shift_left(xw, 1) + xw - t;
-              when "01" => wave1 <= shift_left(xw, 2) + tw; wave2 <= xw - t;
-              when "10" => wave1 <= shift_left(xw, 2) + xw + tw; wave2 <= shift_left(xw, 1) - t;
-              when others => wave1 <= shift_left(xw, 3) + tw; wave2 <= shift_left(xw, 1) + xw - t;
-            end case;
+            wx <= (triangle(px(0)) + triangle(px(1))) srl 4;
+            wy <= (triangle(py(0)) + triangle(py(1))) srl 4;
           when 2 =>
-            case shape is
-              when "00" => v <= d - t; when "01" => v <= (d(6 downto 0) & '0') - t;
-              when "10" => v <= (d xor ('0' & dx)) - t; when others => v <= (d(5 downto 0) & "00") - t;
-            end case;
-            w <= (('0' & x) + t) xor (("00" & y & '0') + ('0' & t(7 downto 1)));
             rnd <= lfsr;
+            moved <= unsigned(q_aux); tb <= t + unsigned(q_aux);
+            if y = 0 and step = '1' then
+              if x = 79 then bx <= wx; else bx <= unsigned(q_aux) + wx; end if;
+            else bx <= unsigned(q_aux); end if;
+            if step = '1' then a_addr <= "100" & (y + 1); else a_addr <= "100" & y; end if;
           when 3 =>
+            case shape is
+              when "00" => v <= d - tb; when "01" => v <= (d(6 downto 0) & '0') - tb;
+              when "10" => v <= (d xor ('0' & dx)) - tb; when others => v <= (d(5 downto 0) & "00") - tb;
+            end case;
+            xw := '0' & x; tw := tb(6 downto 0) & '0';
+            case shape is
+              when "00" => wave1 <= shift_left(xw, 1) + tw; wave2 <= shift_left(xw, 1) + xw - tb;
+              when "01" => wave1 <= shift_left(xw, 2) + tw; wave2 <= xw - tb;
+              when "10" => wave1 <= shift_left(xw, 2) + xw + tw; wave2 <= shift_left(xw, 1) - tb;
+              when others => wave1 <= shift_left(xw, 3) + tw; wave2 <= shift_left(xw, 1) + xw - tb;
+            end case;
+            -- a strike bends the column buffer, 16 columns at a time
+            if piece = PLASMA and y = 0 and strike = '1' and (x(4) xor seed(0)) = '1' then bx <= bx + 64; end if;
             -- Plume spreads sideways away from the centre, or rises
             case shape is
               when "00" => side <= rnd(8) and rnd(10);
@@ -323,11 +386,11 @@ begin
               when "10" => side <= rnd(8) or rnd(10);
               when others => side <= rnd(8) and rnd(10) and rnd(12);
             end case;
-            if piece = DRIFT then e_addr <= n + 1;
+            if piece = SPIRALS then e_addr <= n + 1;
             elsif piece = CIRCUIT then e_addr <= n - 80;
             elsif piece = PLUME and x < 40 and (y = 24 or (rnd(8) and (rnd(10) or shape(0))) = '1') then e_addr <= n + 1;
             else e_addr <= n + 80; end if;
-          when 4 => c_cur <= q_cur; c_prev <= q_prev; c_age <= unsigned(q_age);
+          when 4 => e_addr <= n + 80; c_cur <= q_cur; c_prev <= q_prev; c_age <= unsigned(q_age);
             if unsigned(rnd(7 downto 0)) <= unsigned(registers_in(3)(9 downto 2)) then hit <= '1'; else hit <= '0'; end if;
             if rnd(15 downto 13) = "000" then rare <= '1'; else rare <= '0'; end if;
             c_luma <= q_luma;
@@ -336,15 +399,32 @@ begin
           when 5 =>
             if dx > (dy(5 downto 0) & '0') and v(2 downto 0) /= 7 then g_ring <= v(3) & "0001" & std_logic_vector(v(2 downto 0) + 1);
             else g_ring <= v(3) & std_logic_vector(resize(v(2 downto 0), 7) + 1); end if;
-            if (shape(0) and w(4)) = '1' or w(3) = '1' then g_weave <= x"00";
-            else g_weave <= "0010" & std_logic_vector(w(2 downto 1) & w(5) & w(0)); end if;
-            above <= signed("00" & height) - signed("00" & (to_unsigned(24, 5) - y) & "000");
-          when 7 => nb <= q_cur;
+            if x = 0 then
+              if step = '0' then by <= unsigned(q_aux);
+              elsif y = 24 then by <= wy;
+              else by <= unsigned(q_aux) + wy; end if;
+            end if;
+            above <= signed(resize(height, 10)) - signed(shift_left(resize(24 - y, 10), 3));
+          when 6 => nb <= q_cur;
+            both := bx + by;
+            if both(7) = '1' then both := not both; end if;
+            if piece = PLASMA then tone_in <= both(6 downto 3); else tone_in <= unsigned(c_luma); end if;
+            if lfsr(10 downto 0) = "00000000000" then nucleus <= '1'; else nucleus <= '0'; end if;
+          when 7 => nb2 <= q_cur;
+            if renew = '1' and x(6 downto 4) = patch_x and y(4 downto 3) = patch_y then patch <= '1'; else patch <= '0'; end if;
+            g_tone <= std_logic_vector(to_unsigned(C_TONE(to_integer(shape & tone_in)), 8));
             if x = 0 and y = 24 then text_line <= rnd(7 downto 0); end if;
           when 8 =>
-            if (y(3 downto 0) xor t(5 downto 2)) < (shape & "11") then
-              g_drift <= "00010" & std_logic_vector(y(2 downto 0) + t(2 downto 0));
-            else g_drift <= x"00"; end if;
+            -- Spirals: a cell takes the next phase when a neighbour is already there, or rarely by itself.
+            -- It must see its neighbours as they were before this pass, or waves would cross the screen at once.
+            -- Spirals wear out into plain waves, so now and then one patch starts again from random phases.
+            g_spiral <= '0' & C_CYCLE & std_logic_vector(shape) & c_cur(2 downto 0);
+            ahead := unsigned(c_cur(2 downto 0)) + 1;
+            if not in_cycle(c_cur) or patch = '1' then g_spiral(2 downto 0) <= rnd(11 downto 9);
+            elsif nucleus = '1' or (x /= 0 and at_phase(left_old, ahead)) or (x /= 79 and at_phase(nb, ahead))
+              or (y /= 24 and at_phase(nb2, ahead)) or (y /= 0 and at_phase(std_logic_vector(moved), ahead)) then
+              g_spiral(2 downto 0) <= std_logic_vector(ahead);
+            end if;
 
             -- Circuit: a cell always meets the lines arriving from above and from the left; now and
             -- then it chooses new ways out
@@ -380,10 +460,7 @@ begin
             elsif (rare and not hit) = '1' then g_plume <= x"00";
             elsif x >= 40 and (side = '1' or y = 24) then g_plume <= left_old;
             else g_plume <= nb; end if;
-
-            g_mirror <= std_logic_vector(to_unsigned(C_TONE(to_integer(shape & unsigned(c_luma))), 8));
           when 9 =>
-            if x /= 79 then g_drift <= nb; end if;
             -- Listing: lines scroll up; each new one has its own indent, length and, rarely, reverse
             if y /= 24 then g_list <= nb;
             elsif x < unsigned(text_line(1 downto 0)) & "00" or x > unsigned(text_line(6 downto 2)) & "11" or hit = '0'
@@ -404,18 +481,23 @@ begin
             if gate = '1' then
               case to_integer(piece) is
                 when RINGS => if hit = '1' then g_new <= g_ring; end if;
-                when WEAVE => if hit = '1' then g_new <= g_weave; end if;
-                when DRIFT => g_new <= g_drift;
+                when SPIRALS => if (hit = '1' and rare = '0') or patch = '1' then g_new <= g_spiral; end if;
                 when CIRCUIT => g_new <= g_circuit;
                 when SWELL => if hit = '1' then g_new <= g_swell; end if;
                 when PLUME => g_new <= g_plume;
                 when LISTING => g_new <= g_list;
-                when others => if hit = '1' then g_new <= g_mirror; end if;
+                when others => if hit = '1' then g_new <= g_tone; end if;  -- Plasma and Mirror
               end case;
             end if;
           when 11 =>
             w_addr <= n; we <= '1'; left_old <= c_cur;
+            -- a strike changes what the piece works from, not only how the cell looks
             final := (g_new(7) xor inv) & g_new(6 downto 0);
+            if piece = SPIRALS and in_cycle(g_new) then final := g_new(7 downto 3) & (g_new(2) xor inv) & g_new(1 downto 0);
+            elsif piece = CIRCUIT and g_new(6 downto 4) = C_LINES then
+              if x /= 79 then final(EAST) := g_new(EAST) xor inv; end if;
+              if y /= 24 then final(SOUTH) := g_new(SOUTH) xor inv; end if;
+            end if;
             if registers_in(6)(4) = '1' then final := x"00"; end if;
             left_new <= final; w_cur <= final;
             if final /= c_cur then
@@ -424,7 +506,23 @@ begin
               w_prev <= c_prev;
               if age_en = '1' and c_age /= 15 then w_age <= std_logic_vector(c_age + 1); else w_age <= std_logic_vector(c_age); end if;
             end if;
+            case to_integer(piece) is
+              when SPIRALS => a_we <= '1'; a_waddr <= '0' & x; a_wdata <= c_cur;
+              when PLASMA => a_we <= '1';
+                if y = 0 then a_waddr <= '0' & x; a_wdata <= std_logic_vector(bx);
+                else a_waddr <= "100" & y; a_wdata <= std_logic_vector(by); end if;
+              when others => -- in the last cell of each block
+                a_waddr <= "11" & y(4 downto 3) & x(6 downto 3); a_wdata <= std_logic_vector(moved);
+                if x(2 downto 0) = 7 and (y(2 downto 0) = 7 or y = 24) then a_we <= '1'; end if;
+                if inv = '1' then a_wdata <= std_logic_vector(moved + 40);
+                elsif step = '1' and t(0) = '1' and moved /= 0 then a_wdata <= std_logic_vector(moved - 1); end if;
+            end case;
+            if registers_in(6)(4) = '1' then a_wdata <= x"00"; end if;
           when 12 =>
+            px(0) <= px(0) + C_WAVES(to_integer(preset), 0); px(1) <= px(1) + C_WAVES(to_integer(preset), 1);
+            if x = 79 then
+              py(0) <= py(0) + C_WAVES(to_integer(preset), 2); py(1) <= py(1) + C_WAVES(to_integer(preset), 3);
+            end if;
             n <= n + 1;
             if x = 79 then x <= (others => '0'); y <= y + 1; if y = 24 then busy <= '0'; end if;
             else x <= x + 1; end if;

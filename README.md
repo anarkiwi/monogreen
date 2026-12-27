@@ -28,10 +28,10 @@ You need a Videomancer with a valid video input, for sync and for the parts that
 | P1 | Piece, see below |
 | P2 | Step rate |
 | P3 | Shape: 4 variants per piece |
-| P4 | Density: share of cells that change per step; ink in Listing, thinning in Plume, unused in Drift |
+| P4 | Density: share of cells that change per step; ink in Listing, thinning in Plume |
 | P5 | Phosphor length |
 | P6 | Scanline depth (not at 480i or 576i) |
-| S7 | Strike, on either edge |
+| S7 | Strike, on either edge: flips blocks, and in Rings to Swell changes what they do next |
 | S8 | Strike every 16 steps |
 | S9 | Hold |
 | S10 | Input gate: cells change only where the input is bright |
@@ -41,8 +41,8 @@ You need a Videomancer with a valid video input, for sync and for the parts that
 | Piece | |
 | --- | --- |
 | Rings | Bars moving out from the centre |
-| Weave | Diagonal bands of line characters |
-| Drift | Textures sliding left |
+| Spirals | Waves that chase each other and curl into spirals |
+| Plasma | Folding bands of shading that keep changing pattern |
 | Circuit | Lines that reroute themselves and always join up |
 | Swell | A wave surface with thinner textures below |
 | Plume | Characters rising and spreading from a vent |
@@ -71,7 +71,7 @@ captures of a real unit's HDMI output. The traces are the values the unit report
 
 ![Rate and Phosphor ramps](docs/img/auto/knobs.png)
 
-**Strike, Hold and Clear**. A strike flips blocks even while the piece is held:
+**Strike, Hold and Clear**. A strike flips blocks, and reroutes their lines, even while the piece is held:
 
 ![Strike, Hold and Clear on Circuit](docs/img/auto/strikes.png)
 
@@ -89,7 +89,7 @@ Everything runs in one image, which holds the FPGA tools and the Videomancer SDK
 docker build -t monogreen .
 alias mg='docker run --rm --user "$(id -u):$(id -g)" -v "$PWD:/work" monogreen'
 mg sim/test.sh                                # simulate every format and check the pictures
-mg python3 sim/still.py 1 30 weave.ppm 720p   # save one simulated picture
+mg python3 sim/still.py 1 60 spirals.ppm 720p # save one simulated picture
 mg tools/build.sh                             # build all variants into prebuilt/monogreen.vmprog
 ```
 
@@ -105,4 +105,5 @@ After editing `monogreen.py`, run it to regenerate `monogreen_rom_pkg.vhd`.
 
 ## License
 
-GPL-3.0-only. Developed with the help of AI tools.
+GPL-3.0-only. Developed with the help of AI tools. The ideas behind the pieces are credited in
+[docs/effects.md](docs/effects.md).

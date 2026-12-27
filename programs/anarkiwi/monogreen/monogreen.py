@@ -60,6 +60,15 @@ G[70] = g(lambda x, y: x <= y)
 G[71] = g(lambda x, y: x + y >= 7)
 for i in range(16):
     G[80 + i] = u(*(arm for bit, arm in ((8, N), (4, S), (2, E), (1, W)) if i & bit))
+# Spirals: eight phases per shape
+CYCLE = (
+    (0, 16, 32, 34, 64, 67, 65, 8),
+    (0, 1, 2, 3, 4, 5, 6, 8),
+    (0, 81, 83, 87, 95, 94, 92, 88),
+    (0, 19, 33, 64, 8, 71, 32, 16),
+)
+for i, code in enumerate(sum(CYCLE, ())):
+    G[96 + i] = G[code]
 rows = ",\n".join("    " + ", ".join(f'x"{b:02X}"' for b in c) for c in G)
 Path(__file__).with_name("monogreen_rom_pkg.vhd").write_text(
     f"""-- Copyright (C) 2026 anarkiwi

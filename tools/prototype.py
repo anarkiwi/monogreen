@@ -26,6 +26,7 @@ PICKED = 57344
 TONES = [0, 16, 19, 32, 33, 34, 38, 35, 64, 66, 67, 71, 65, 8, 8, 8]
 CYCLE = [0, 16, 32, 34, 64, 67, 65, 8, 65, 67, 64, 34, 33, 16, 0, 0]
 GRAINS = [0, 0, 20, 19] + [66] * 4 + [8] * 8
+LATTICE = 622
 MAZE = [32, 33, 32 + 128, 33 + 128] * 4
 
 
@@ -100,12 +101,32 @@ def loom(a, r, t):
     return a
 
 
+@njit
+def lattice(a, r, t):
+    """Five-neighbour outer totalistic automaton, numbered as in A New Kind of Science, page 173."""
+    b = a.copy()
+    for y in range(H):
+        for x in range(W):
+            n = (x > 0 and a[y, x - 1]) + (x < W - 1 and a[y, x + 1])
+            n += (y > 0 and a[y - 1, x]) + (y < H - 1 and a[y + 1, x])
+            b[y, x] = LATTICE >> (2 * n + a[y, x]) & 1
+    return b
+
+
+def joined(a):
+    """Lattice cells as line glyphs, open towards each live neighbour."""
+    p = np.pad(a, 1)
+    sides = 8 * p[:-2, 1:-1] + 4 * p[2:, 1:-1] + 2 * p[1:-1, 2:] + p[1:-1, :-2]
+    return np.where(a == 1, 80 + sides, 0)
+
+
 RULES = {
     "spirals": (spirals, CYCLE[:8] * 2, 8, 4),
     "topple": (topple, GRAINS, 4, 3),
     "ember": (ember, TONES, 1, 15),
     "mirrors": (mirrors, MAZE, 2, 1),
     "loom": (loom, TONES, 16, 8),
+    "lattice": (lattice, None, 2, 1),
 }
 
 
@@ -146,7 +167,7 @@ def picture(name, a):
     )
     from monogreen import G  # pylint: disable=import-outside-toplevel
 
-    code = np.array(RULES[name][1])[a]
+    code = joined(a) if name == "lattice" else np.array(RULES[name][1])[a]
     dots = np.unpackbits(np.array(G, np.uint8)[code & 127, :, None], axis=-1)
     dots ^= (code >> 7).astype(np.uint8)[..., None, None]
     return dots.transpose(0, 2, 1, 3).reshape(H * 8, W * 8).repeat(2, 0) * 255

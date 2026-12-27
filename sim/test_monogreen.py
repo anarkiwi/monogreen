@@ -19,10 +19,10 @@ DOTS = {
     "480i": (1, 2, 40, 40),
 }
 STRIKE, HOLD, GATE, CLEAR = 1, 4, 8, 16
-CIRCUIT, MIRROR = 3, 7
+RINGS, SPIRALS, PLASMA, CIRCUIT, SWELL, MIRROR = 0, 1, 2, 3, 4, 7
 REFERENCE = "480p"
-# periods each piece runs: Drift, Plume and Listing enter from an edge
-RUN = (6, 6, 20, 6, 6, 30, 30, 6)
+# periods each piece runs: Spirals form, and Plasma, Plume and Listing enter from an edge
+RUN = (6, 30, 30, 6, 6, 30, 30, 6)
 
 
 def running(piece):
@@ -128,3 +128,26 @@ def test_input_gate_keeps_dark_input_unchanged(piece):
     gated = unstruck(piece, 30, toggles=GATE)
     assert not gated[:, :320].any()
     assert gated[:, 320:].any()
+
+
+def after_strike(piece, toggles, periods=36):
+    """The dots some periods after S7 is set to ``toggles``.
+
+    The default leaves a struck block of Rings half a pattern out of step; a whole pattern would hide it.
+    """
+    regs = (PIECES[piece][0], 1023, 512, 1023, 0, 600, 0, 1023)
+    raw = simulate([regs] * 30 + [(*regs[:6], toggles, regs[7])] * periods, "480p")
+    return dots(np.frombuffer(raw, np.uint8).reshape(480, 720, 3), "480p")
+
+
+@pytest.mark.parametrize("piece", [RINGS, SPIRALS, PLASMA, CIRCUIT, SWELL])
+def test_a_strike_changes_what_follows(piece):
+    assert (after_strike(piece, 0) != after_strike(piece, STRIKE)).mean() > 0.02
+
+
+@pytest.mark.parametrize("piece", [SPIRALS, PLASMA])
+def test_new_pieces_keep_changing_and_fill_the_range(piece):
+    early, late, later = (unstruck(piece, n) for n in (200, 456, 712))
+    for a, b in ((early, late), (late, later), (early, later)):
+        assert (a != b).mean() > 0.1
+    assert 0.1 < later.mean() < 0.9
