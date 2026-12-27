@@ -36,9 +36,9 @@ Each cell holds a phase from 0 to 7 and moves to the next when a neighbour is al
 curl into spirals around defects. Left alone, two things go wrong, and each has a remedy in the program:
 
 - At low Density the picture can freeze. A cell also steps on by itself, with a chance of 1 in 2048.
-- Spirals wear out into plain waves. Every 128 steps one 16x8 patch starts again from random phases.
+- Spirals wear out into plain waves. Every 128 steps a tenth of the screen, in ragged patches, starts again from random phases.
 
-- Strike: moves blocks half a cycle on, which tears the waves and makes new defects.
+- Strike: moves patches half a cycle on, which tears the waves and makes new defects.
 - Shape: glyph order around the cycle. Input gate: waves run only where the picture is bright.
 - Hardware: the phase is the low three bits of the glyph code, in a bank of 32 repeated glyphs. The row above is
   kept as it was before the pass, or waves would cross the screen in one step.
@@ -51,7 +51,7 @@ curl into spirals around defects. Left alone, two things go wrong, and each has 
 Bare ground grows trees, which thicken through six ages. Now and then lightning sets one alight; a burning tree takes
 the trees beside it and leaves bare ground.
 
-- Strike: sets blocks alight. A large fire can sweep away the effect of an earlier strike.
+- Strike: sets patches alight. A large fire can sweep away the effect of an earlier strike.
 - Shape: A and B are sparse, C and D dense; B and D use bars. Density: how fast trees grow. Input gate: the forest grows
   and burns only where the picture is bright.
 - Hardware: the reads and the glyph bank of Spirals, so a fire can start from a Spirals picture. Ages are our addition.
@@ -63,7 +63,7 @@ the trees beside it and leaves bare ground.
 A field of diagonals crossed by walkers. A walker turns at the diagonal it meets and flips it, so every path rewrites
 the maze for the next. The characters fill in on the side a walker leaves from.
 
-- Strike: flips the diagonals in its blocks, which sends later walkers another way.
+- Strike: flips the diagonals in its patches, which sends later walkers another way.
 - Shape: A mirrors that flip; B rotators that flip, which turn walkers left or right as Langton's ant does; C and D the
   same two without flipping, where walkers circle in closed loops. Density: number of walkers.
 - Hardware: a lattice gas. Five bits in the glyph code hold the mirror and a walker leaving on each side, and each cell
@@ -99,15 +99,15 @@ avalanches of any size.
 A cell is live or empty, and its next state depends on itself and on how many of its four neighbours are live.
 Live cells are shaded by that number, so clusters show brighter inside than at their edges.
 
-- Strike: swaps live and empty cells in its blocks. Density: share of cells updated; at 100% the rule is exact.
+- Strike: swaps live and empty cells in its patches. Density: share of cells updated; at 100% the rule is exact.
 - Shape: Wolfram's codes 622, 314, 665 and 899.
 - After: the two-dimensional cellular automata in Stephen Wolfram, *A New Kind of Science* (Wolfram Media, 2002),
   [pages 170](https://www.wolframscience.com/nks/p170/) to [173](https://www.wolframscience.com/nks/p173/), whose
   code numbers are used here.
 - All 1024 rules of this kind were screened from random starts, for lasting change without a loop, few cells
   changing at once, and strikes that spread. Code 942, the book's example of intricate growth, fills in and stops.
-- Left alone, most codes fall into loops within a few thousand steps. As in Spirals, a patch starts again from random
-  cells every 128 steps, which kept all four codes changing for 20,000 steps.
+- Left alone, most codes fall into loops within a few thousand steps. As in Spirals, some patches start again from
+  random cells every 128 steps, which kept all four codes changing for 20,000 steps.
 - Also considered from the book: [rough-edged growth](https://www.wolframscience.com/nks/p177/) from eight neighbours,
   which only fills in; [two-dimensional Turing machines](https://www.wolframscience.com/nks/p184/), whose moving heads
   are close to Maze; and [block automata](https://www.wolframscience.com/nks/p459/) that conserve their cells, as
@@ -119,7 +119,7 @@ Two buffers, one value per column and one per row, are added in each cell and lo
 Every step each buffer moves along by one and adds a pair of triangle waves, so the picture folds over its own past.
 Every 128 steps the waves may change to another of four sets.
 
-- Strike: adds a quarter turn to alternate groups of 16 columns. Shape: the characters, and which set of waves.
+- Strike: adds a smooth wave to the column buffer. Shape: the characters, and which set of waves.
 - After: the plasma and weave demos for the Commodore PET and C64 by Matt "4mat" Simmonds, who
   [publishes their sources](https://4mat.itch.io/music-drivers). The two buffers, feeding a buffer from its own
   neighbour, and changing presets are ideas from there; no code or data is. Also Plascii Petsma by Cruzer/Camelot,
@@ -130,4 +130,4 @@ Every 128 steps the waves may change to another of four sets.
 
 Robert Henke [describes](https://roberthenke.com/technology/inside8032av.html) video routines in CBM 8032 AV where
 "often notes are not replacing an image but modifying what is already there". Monogreen's strikes follow that
-idea, piece by piece as listed in [design.md](design.md#strikes). He is not involved in this project.
+idea, piece by piece as listed in [design.md](design.md#strikes).

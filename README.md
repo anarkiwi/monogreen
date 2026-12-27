@@ -2,9 +2,8 @@
 
 An 80x25 green character screen for the [LZX Videomancer](https://lzxindustries.net/products/videomancer):
 a visual instrument that draws published cellular automata and other evolving systems in PETSCII-style
-characters, with phosphor glow and strikes that edit the picture. The green screen, and the idea that notes modify
-what is already there, come from Robert Henke's
-[CBM 8032 AV](https://roberthenke.com/concerts/cbm8032av.html); he is not involved.
+characters, with phosphor glow and strikes that edit the picture. It was inspired by Robert Henke's
+[CBM 8032 AV](https://roberthenke.com/concerts/cbm8032av.html).
 
 ![Spirals evolving, and torn by two strikes](docs/img/auto/spirals.png)
 
@@ -34,7 +33,7 @@ You need a Videomancer with a valid video input, for sync and for the parts that
 | P4 | Density: share of cells that change per step; growth in Forest, walkers in Maze, thinning in Plume |
 | P5 | Phosphor length |
 | P6 | Scanline depth (not at 480i or 576i) |
-| S7 | Strike, on either edge: flips blocks, and in all but Plume and Mirror changes what they do next |
+| S7 | Strike, on either edge: flips ragged patches, and in all but Plume and Mirror changes what they do next |
 | S8 | Strike every 16 steps |
 | S9 | Hold |
 | S10 | Input gate: cells change only where the input is bright |
@@ -76,7 +75,7 @@ captures of a real unit's HDMI output. The traces are the values the unit report
 
 ![Rate and Phosphor ramps](docs/img/auto/knobs.png)
 
-**Strike, Hold and Clear**. A strike flips blocks, and sets Forest alight, even while the piece is held:
+**Strike, Hold and Clear**. A strike sets patches of Forest alight, even while the piece is held:
 
 ![Strike, Hold and Clear on Forest](docs/img/auto/strikes.png)
 

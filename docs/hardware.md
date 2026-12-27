@@ -55,9 +55,8 @@ tools/rig /venv/bin/python tools/clip.py programs/anarkiwi/monogreen/monogreen.t
 - With the unit's LFO on Level, captured brightness follows the reported output with a correlation of 0.999, 40 ms
   behind. The traces are not shifted to hide that delay; one animation frame is 100 ms.
 - The animations show 10 of the 60 captures a second, scaled to 640x360 and 16 tones. `syncsummoner screen`
-  rates all six safe, at no more than 0.5 flashes a second. At full Rate and Density with a strike every 16
-  steps, Spirals, Plasma, Maze and Lattice rate the same, and Forest reaches 1.0. Swell, Plume and Mirror are not
-  covered at such settings.
+  rates all six safe, at no more than 1.0 flashes a second. All eight pieces rate the same at full Rate and Density
+  with a strike every 16 steps, each in one or two of its shapes.
 - Free LFO knobs: Time is speed, Space is depth with none at 512, and Slope is shape: 0 saw, 512 sine, 1023
   half-rectified.
 

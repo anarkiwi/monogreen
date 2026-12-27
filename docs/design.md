@@ -28,7 +28,7 @@
 - **Input luma.** One low-passed 4-bit sample per cell, in two more block RAMs. Mirror maps it to glyphs by
   brightness; S10 lets a cell step only where it is in the upper half.
 - **Working memory.** One block RAM: the automata keep the row above as it was before the pass, Plasma its
-  column and row buffers, and Swell a time offset for each 8x8 block.
+  column and row buffers, and Swell a time offset for each column.
 - **No multipliers.** 32 brightness levels index a YUV table. `.u` carries Cr and `.v` Cb
   ([hardware.md](hardware.md#chroma-order)).
 - **Glyphs** are original geometry from `monogreen.py`. Do not import the Commodore character ROM.
@@ -40,16 +40,16 @@ What it does depends on the piece:
 
 | Piece | A strike |
 | --- | --- |
-| Swell | moves its blocks 40 steps in time; they fall back into line one step at a time, over 80 steps |
-| Spirals | moves its blocks half a cycle on, which tears the waves |
-| Forest | sets its blocks alight |
+| Swell | moves the surface up to 63 steps in time, by a smooth amount across the columns; it settles back within 126 steps |
+| Spirals | moves its patches half a cycle on, which tears the waves |
+| Forest | sets its patches alight |
 | Plasma | bends the column buffer, which slides out over the next screen width |
 | Maze | flips its mirrors, so later walkers go another way |
 | Lattice | swaps live and dead cells |
 | Plume | nothing: the reversed characters travel with the picture |
 | Mirror | nothing: the cells are redrawn from the input |
 
-Every strike edits a random set of blocks. Outside the automata, it also reverses their characters.
+A strike falls in ragged patches: where three slanting waves with random phases, and a little noise, add up high. Outside the automata, it also reverses their characters.
 
 ## Roadmap
 
