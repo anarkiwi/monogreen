@@ -5,7 +5,7 @@
 processing_delay_clks = 32
 program_id = "com.anarkiwi.monogreen"
 program_name = "Monogreen"
-program_version = "0.3.0"
+program_version = "0.4.0"
 abi_version = ">=1.0,<2.0"
 author = "anarkiwi"
 license = "GPL-3.0"
@@ -19,7 +19,7 @@ url = "https://github.com/anarkiwi/monogreen"
 [[parameter]]
 parameter_id = "rotary_potentiometer_1"
 name_label = "Piece"
-value_labels = ["Rings", "Weave", "Drift", "Circuit", "Swell", "Plume", "Listing", "Mirror"]
+value_labels = ["Rings", "Spirals", "Plasma", "Circuit", "Swell", "Plume", "Listing", "Mirror"]
 initial_value_label = "Rings"
 
 [[parameter]]
