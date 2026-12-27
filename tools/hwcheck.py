@@ -2,11 +2,12 @@
 # SPDX-License-Identifier: GPL-3.0-only
 """Run a control scenario on the Videomancer, record it and save one still per step.
 
-hwcheck.py PROGRAM SCENARIO.json OUTDIR   (inside the syncsummoner image, see tools/rig)
+hwcheck.py PROGRAM SCENARIO.json OUTDIR [TIMING]   (inside the syncsummoner image, see tools/rig)
 
 PROGRAM is a .vmprog, streamed to the FPGA without touching the card, or the name of an installed
 program. SCENARIO is a list of {"label", "set": {"1".."12": 0..1023}, "hold": seconds}; a step's still
-is the last capture of its hold. Passthru is loaded and the manual values are put back at the end.
+is the last capture of its hold. TIMING is the format the source is already playing;
+the card scales every format to the recorded size. Passthru is loaded and the manual values are put back at the end.
 """
 
 import json
@@ -27,7 +28,6 @@ from tqdm import tqdm
 FPGA_CONFIG_TIMEOUT = 738197512
 STREAM_TRIES = 3
 STALL_S = 45.0
-TIMING = "1080p30"
 
 
 def stream(shell, path):
@@ -61,12 +61,12 @@ def restore(shell, manual):
     apply(shell, dict(enumerate(manual, 1)))
 
 
-def await_output(shell, timeout_s=40.0):
+def await_output(shell, timing, timeout_s=40.0):
     """Wait for the HDMI transmitter to drive a picture again after a load."""
     end = time.monotonic() + timeout_s
-    while not transmitting(shell.video_state(), TIMING):
+    while not transmitting(shell.video_state(), timing):
         if time.monotonic() > end:
-            raise TimeoutError("the HDMI transmitter did not come back")
+            raise TimeoutError(f"no {timing} output: {shell.video_state().raw}")
         time.sleep(0.25)
 
 
@@ -99,8 +99,9 @@ def stills(take, rows, out):
         row["still"] = f"still-{order.index(row['capture']) + 1:03d}.png"
 
 
-def main(program, scenario, out):
+def main(program, scenario, out, timing="1080p30"):
     """Load, record the scenario, restore the device, then write stills and steps.json."""
+    # pylint: disable=too-many-locals
     steps, out = json.loads(Path(scenario).read_text(encoding="utf-8")), Path(out)
     out.mkdir(parents=True, exist_ok=True)
     recorder, take, rows = (
@@ -115,7 +116,7 @@ def main(program, scenario, out):
                 stream(shell, Path(program))
             else:
                 shell.load_program(program)
-            await_output(shell)
+            await_output(shell, timing)
             info = {
                 "fpga": shell.command("fpga", "status").json(),
                 "initial": shell.program_state()["m"],
@@ -150,4 +151,4 @@ def main(program, scenario, out):
 
 
 if __name__ == "__main__":
-    main(*sys.argv[1:4])
+    main(*sys.argv[1:])

@@ -22,8 +22,23 @@ A program that tests its level stays in reset for the whole picture and draws bl
 ## Label defaults on knobs
 
 `initial_value_label` on a rotary sets the raw 10-bit value to the label's index, not to that label's
-range. Phosphor "Medium" loads as 1 and Scanlines "Deep" as 2, so both start at their first label.
-Toggles are not affected.
+range, so any default but the first is lost. Phosphor and Scanlines are therefore numeric. Toggles are
+not affected.
+
+## Formats
+
+`tools/format.sh TIMING MODE OUTDIR` holds a mode on the playout Pi and runs `tools/formats.json`.
+
+| Timing | Variant loaded | Layout | Colour |
+| --- | --- | --- | --- |
+| 1080p30, 720p60, 1080i59.94 | `hd_hdmi` | as designed | right |
+| 480p, 576p | `hd_hdmi` | as designed | not judged |
+| NTSC, PAL | `sd_hdmi` | as designed | not judged |
+
+SD colour cannot be judged on this rig: LZX's Colorbars comes back with the same wrong colours, its black
+as (0, 172, 0) at 480p and (0, 221, 130) at NTSC. The capture card returns one interpolated field at a
+time, so 1080i field order rests on CEA-861 and the simulation. Analog, dual and standalone routings are
+untested.
 
 ## Chroma order
 
@@ -51,7 +66,6 @@ Weave, Drift, Automaton, Rings without auto strike, hold, strike on, strike off,
 `hwcheck.py` can fail with an empty recording when the capture card has not relocked after the load; run it again.
 
 ```sh
-docker run --rm --user "$(id -u):$(id -g)" -v "$PWD:/work" -w /work --entrypoint /bin/bash anarkiwi/syncsummoner tools/build.sh
 export RIG_IMAGE=anarkiwi/syncsummoner
 tools/rig /venv/bin/python tools/hwcheck.py prebuilt/monogrid.vmprog tools/smoke.json captures/smoke
 tools/testcard.py | ssh pi@videopi 'cat > /dev/fb0'

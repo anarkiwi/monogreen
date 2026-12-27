@@ -1,10 +1,10 @@
 #!/bin/bash
 # SPDX-License-Identifier: GPL-3.0-only
 # build.sh : build the eight rev_b variants in parallel with the SDK's Makefile and pack prebuilt/monogrid.vmprog
-# unsigned. Run inside the syncsummoner image, see docs/hardware.md.
+# unsigned. Run inside the image the Dockerfile builds.
 set -euo pipefail
-export PATH=/opt/oss-cad-suite/bin:$PATH
-SDK=${SDK:-/opt/upstream/videomancer-sdk} W=$(cd "$(dirname "$0")/.." && pwd)
+export PATH=${OSS:-/opt/oss-cad-suite}/bin:$PATH
+SDK=${SDK:-/opt/videomancer-sdk} W=$(cd "$(dirname "$0")/.." && pwd)
 P=$W/programs/anarkiwi/monogrid/ B=$W/build/rev_b
 rm -rf "$B"; mkdir -p "$B/bitstreams" "$W/prebuilt"
 variant() {

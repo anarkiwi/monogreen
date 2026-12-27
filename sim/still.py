@@ -1,23 +1,50 @@
 #!/usr/bin/env python3
 # SPDX-License-Identifier: GPL-3.0-only
-"""still.py PIECE(0-3) FRAMES OUT.ppm [vsync-high] : run FRAMES 1080p frames, save the last."""
+"""Simulate one piece and save the last picture: still.py PIECE(0-3) PERIODS OUT.ppm [FORMAT] [vsync-high]
 
-import pathlib, subprocess, sys
+A period is a frame, or a field in an interlaced format. FORMAT is a key of SIZES.
+"""
 
-k, n, out = int(sys.argv[1]), int(sys.argv[2]), sys.argv[3]
-R = [
+import pathlib
+import subprocess
+import sys
+
+EXE = pathlib.Path(__file__).parent / "build/obj/Vsimtop"
+SIZES = {
+    "1080p": (1920, 1080),
+    "1080i": (1920, 1080),
+    "720p": (1280, 720),
+    "576p": (720, 576),
+    "480p": (720, 480),
+    "576i": (720, 576),
+    "480i": (720, 480),
+}
+PIECES = [
     (0, 900, 0, 900, 300, 600, 2, 1023),
     (300, 900, 256, 420, 300, 600, 2, 1023),
     (600, 1023, 300, 0, 300, 600, 2, 1023),
     (900, 900, 0, 0, 0, 600, 2, 1023),
-][k]
-lines = "".join(f"{int(i == n - 1)} {' '.join(map(str, R))}\n" for i in range(n))
-exe = pathlib.Path(__file__).parent / "build/obj/Vsimtop"
-# the argument "swap" decodes with Cb/Cr exchanged; matches C_SWAP_UV = true
-raw = subprocess.run(
-    [exe, "swap", *sys.argv[4:]],
-    input=lines.encode(),
-    stdout=subprocess.PIPE,
-    check=True,
-).stdout
-pathlib.Path(out).write_bytes(b"P6 1920 1080 255\n" + raw)
+]
+
+
+def simulate(periods, fmt, *flags):
+    """Run one register tuple (P1..P6, toggles, P12) per period and return the last picture as rgb24 bytes."""
+    last = len(periods) - 1
+    lines = "".join(
+        f"{int(i == last)} {' '.join(map(str, regs))}\n"
+        for i, regs in enumerate(periods)
+    )
+    return subprocess.run(
+        [EXE, fmt, *flags], input=lines.encode(), stdout=subprocess.PIPE, check=True
+    ).stdout
+
+
+def main(piece, periods, out, *options):
+    """Save the picture as a PPM."""
+    fmt, *flags = options or ("1080p",)
+    raw = simulate([PIECES[int(piece)]] * int(periods), fmt, *flags)
+    pathlib.Path(out).write_bytes(b"P6 %d %d 255\n" % SIZES[fmt] + raw)
+
+
+if __name__ == "__main__":
+    main(*sys.argv[1:])

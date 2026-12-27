@@ -1,0 +1,6 @@
+[
+ {"label": "as loaded", "hold": 1.5},
+ {"label": "weave", "set": {"1": 300, "2": 900, "3": 256, "4": 420}, "hold": 1.5},
+ {"label": "drift", "set": {"1": 600, "2": 1023, "3": 300}, "hold": 1.5},
+ {"label": "automaton", "set": {"1": 900, "3": 0}, "hold": 2.5}
+]

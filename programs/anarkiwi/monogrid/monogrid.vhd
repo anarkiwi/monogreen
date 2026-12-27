@@ -6,9 +6,9 @@
 -- Software Foundation. It is distributed WITHOUT ANY WARRANTY. See LICENSE or
 -- <https://www.gnu.org/licenses/>.
 --
--- monogrid.vhd - feasibility spike: 80x25 character screen for Videomancer, 1080p only
--- Each PET dot is 3x5 HD pixels (1920x1000, 40-line borders). Cells are updated
--- below the picture, so no character ever tears. Memory: 12 of 32 block RAMs.
+-- monogrid.vhd - 80x25 character screen for Videomancer
+-- 640x200 dots, scaled by whole pixels to each format (raster_of) with black borders. Cells are
+-- updated below the picture, so no character ever tears.
 -- P1 piece  P2 step rate  P3 shape  P4 density  P5 phosphor  P6 scanline gap
 -- S7 strike (either edge)  S8 auto strike  S9 hold  S11 clear  P12 level
 library ieee;
@@ -37,20 +37,45 @@ architecture monogrid of program_top is
   signal rom_addr : unsigned(9 downto 0) := (others => '0');
   signal we : std_logic := '0';
   -- raster
-  signal r_av, r_vs : std_logic := '0';
+  type t_raster is record
+    xw    : integer range 1 to 3;    -- pixels per dot
+    yh    : integer range 1 to 5;    -- frame lines per dot
+    inc   : integer range 1 to 2;    -- frame lines per line of the field
+    lit   : integer range 1 to 5;    -- lines of a dot above its scanline gap
+    top   : integer range 0 to 127;  -- lines of the field above the picture
+    delay : integer range 0 to 63;   -- clocks from the first active pixel to the first fetch
+  end record;
+  -- A cell is fetched while the one before it is shown. Narrower dots leave less time for that, so
+  -- their fetch starts later in the line, after any left border, to keep one latency for all formats.
+  function raster_of(id : std_logic_vector(3 downto 0)) return t_raster is
+  begin
+    case id is
+      when C_NTSC                             => return (1, 1, 1, 1, 20, 56);
+      when C_PAL                              => return (1, 1, 1, 1, 44, 56);
+      when C_480P                             => return (1, 2, 1, 1, 40, 56);
+      when C_576P                             => return (1, 2, 1, 1, 88, 56);
+      when C_720P60 | C_720P5994 | C_720P50   => return (2, 3, 1, 2, 60, 8);
+      when C_1080I60 | C_1080I5994 | C_1080I50 => return (3, 5, 2, 3, 20, 0);
+      when others                             => return (3, 5, 1, 3, 40, 0);
+    end case;
+  end function;
+  signal ras  : t_raster := (3, 5, 1, 3, 40, 0);
+  signal r_av, r_vs, r_hs, run, bottom : std_logic := '0';
+  signal hpos : unsigned(11 downto 0) := (others => '0');
+  signal hold_off : integer range 0 to 63 := 0;
   signal ph   : integer range 0 to 23 := 0;
   signal col  : unsigned(6 downto 0) := (others => '0');
   signal line : unsigned(10 downto 0) := (others => '0');
   signal vsub, vsub_q : integer range 0 to 4 := 0;
   signal rowpix : unsigned(2 downto 0) := (others => '0');
   signal base : unsigned(10 downto 0) := (others => '0');
-  signal win, start, eol : std_logic := '0';
+  signal win, start : std_logic := '0';
   -- pixels
   signal b_cur, b_prev, sh_cur, sh_prev : byte := (others => '0');
   signal ghost, ghost_q, l0, l1, l2 : unsigned(4 downto 0) := (others => '0');
   signal osub : integer range 0 to 2 := 0;
   signal fade : unsigned(5 downto 0) := (others => '0');
-  signal y0, u0, v0, y1, u1, v1 : std_logic_vector(9 downto 0) := (others => '0');
+  signal y0, u0, v0, y1, u1, v1, y2, u2, v2 : std_logic_vector(9 downto 0) := (others => '0');
   type t_sync is array (0 to C_PROCESSING_DELAY_CLKS - 1) of std_logic_vector(3 downto 0);
   signal sync : t_sync := (others => (others => '1'));
   -- engine
@@ -97,47 +122,67 @@ begin
     end if;
   end process;
 
-  p_raster : process(clk) begin
+  p_raster : process(clk)
+    variable sol : boolean;
+  begin
     if rising_edge(clk) then
-      r_av <= data_in.avid; r_vs <= data_in.vsync_n;
+      ras <= raster_of(registers_in(8)(3 downto 0));
+      r_av <= data_in.avid; r_vs <= data_in.vsync_n; r_hs <= data_in.hsync_n;
+      sol := data_in.avid = '1' and r_av = '0';
       start <= '0';
-      eol <= r_av and not data_in.avid;
-      if r_av = '1' then
-        if ph = 23 then ph <= 0; col <= col + 1; else ph <= ph + 1; end if;
-      else
-        ph <= 0; col <= (others => '0');
+      if data_in.hsync_n = '1' and r_hs = '0' then hpos <= (others => '0'); else hpos <= hpos + 1; end if;
+
+      -- horizontal: 80 cells per line, running past the end of active video where the fetch starts late
+      if sol then
+        ph <= 0; col <= (others => '0'); hold_off <= ras.delay;
+        if ras.delay = 0 then run <= '1'; else run <= '0'; end if;
+      elsif hold_off /= 0 then
+        hold_off <= hold_off - 1;
+        if hold_off = 1 then run <= '1'; end if;
+      elsif run = '1' then
+        if ph = 8 * ras.xw - 1 then
+          ph <= 0; col <= col + 1;
+          if col = 79 then run <= '0'; end if;
+        else ph <= ph + 1; end if;
       end if;
-      -- Either edge of vsync restarts the raster: its polarity follows the source, and both
-      -- edges fall in vertical blanking.
+
+      -- vertical: either edge of vsync restarts the raster, because its polarity follows the source and
+      -- both edges fall in blanking. A vsync half a line away from hsync opens the bottom field.
       if r_vs /= data_in.vsync_n then
-        line <= (others => '0'); win <= '0'; base <= (others => '0'); vsub <= 0; rowpix <= "000";
-      elsif eol = '1' then
+        line <= (others => '0'); win <= '0';
+        if hpos >= 512 and hpos < 2048 then bottom <= '1'; else bottom <= '0'; end if;
+      elsif sol then
         line <= line + 1;
-        if line = 39 then win <= '1'; end if;
-        if line = 1039 then win <= '0'; start <= '1'; end if;
-        if win = '1' then
-          if vsub = 4 then
-            vsub <= 0; rowpix <= rowpix + 1;
-            if rowpix = 7 then base <= base + 80; end if;
-          else vsub <= vsub + 1; end if;
+        if line = ras.top then
+          win <= '1'; base <= (others => '0'); rowpix <= "000"; vsub <= 0;
+          if ras.inc = 2 and bottom = '1' then vsub <= 1; end if;
+        elsif win = '1' then
+          if vsub + ras.inc >= ras.yh then
+            vsub <= vsub + ras.inc - ras.yh; rowpix <= rowpix + 1;
+            if rowpix = 7 then
+              base <= base + 80;
+              if base = 24 * 80 then win <= '0'; start <= '1'; end if;
+            end if;
+          else vsub <= vsub + ras.inc; end if;
         end if;
       end if;
+
       -- one read port: the engine owns it below the picture, the display otherwise
       if busy = '1' then r_addr <= e_addr;
       elsif ph = 0 then r_addr <= base + col; end if;
-      if ph = 3 then rom_addr <= unsigned(q_cur(6 downto 0)) & rowpix; end if;
-      if ph = 6 then b_cur <= q_rom xor (7 downto 0 => q_cur(7)); rom_addr <= unsigned(q_prev(6 downto 0)) & rowpix; end if;
-      if ph = 9 then b_prev <= q_rom xor (7 downto 0 => q_prev(7)); ghost <= to_unsigned(C_DECAY(to_integer(unsigned(q_age))), 5); end if;
-      if ph = 23 then
+      if ph = 2 then rom_addr <= unsigned(q_cur(6 downto 0)) & rowpix; end if;
+      if ph = 4 then b_cur <= q_rom xor (7 downto 0 => q_cur(7)); rom_addr <= unsigned(q_prev(6 downto 0)) & rowpix; end if;
+      if ph = 6 then b_prev <= q_rom xor (7 downto 0 => q_prev(7)); ghost <= to_unsigned(C_DECAY(to_integer(unsigned(q_age))), 5); end if;
+      if run = '1' and ph = 8 * ras.xw - 1 then
         osub <= 0; ghost_q <= ghost; vsub_q <= vsub;
         if win = '1' then sh_cur <= b_cur; sh_prev <= b_prev;
         else sh_cur <= (others => '0'); sh_prev <= (others => '0'); end if;
-      elsif osub = 2 then
+      elsif osub = ras.xw - 1 then
         osub <= 0; sh_cur <= sh_cur(6 downto 0) & '0'; sh_prev <= sh_prev(6 downto 0) & '0';
       else osub <= osub + 1; end if;
       if sh_cur(7) = '1' then l0 <= to_unsigned(31, 5);
       elsif sh_prev(7) = '1' then l0 <= ghost_q; else l0 <= (others => '0'); end if;
-      if vsub_q >= 3 then
+      if vsub_q >= ras.lit then
         case registers_in(5)(9 downto 8) is
           when "00" => l1 <= l0; when "01" => l1 <= '0' & l0(4 downto 1);
           when "10" => l1 <= "000" & l0(4 downto 3); when others => l1 <= (others => '0');
@@ -147,9 +192,10 @@ begin
       if l1 >= fade - 1 then l2 <= resize(l1 - (fade - 1), 5); else l2 <= (others => '0'); end if;
       y0 <= C_Y(to_integer(l2)); u0 <= C_U(to_integer(l2)); v0 <= C_V(to_integer(l2));
       y1 <= y0; u1 <= u0; v1 <= v0;
-      data_out.y <= y1;
-      if C_SWAP_UV then data_out.u <= v1; data_out.v <= u1;
-      else data_out.u <= u1; data_out.v <= v1; end if;
+      y2 <= y1; u2 <= u1; v2 <= v1;
+      data_out.y <= y2;
+      if C_SWAP_UV then data_out.u <= v2; data_out.v <= u2;
+      else data_out.u <= u2; data_out.v <= v2; end if;
       sync(0) <= data_in.avid & data_in.hsync_n & data_in.vsync_n & data_in.field_n;
       for i in 1 to C_PROCESSING_DELAY_CLKS - 1 loop sync(i) <= sync(i - 1); end loop;
     end if;
