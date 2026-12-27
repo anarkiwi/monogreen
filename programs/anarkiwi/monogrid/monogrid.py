@@ -58,6 +58,8 @@ G[68] = g(lambda x, y: x + y < 8)
 G[69] = g(lambda x, y: x >= y)
 G[70] = g(lambda x, y: x <= y)
 G[71] = g(lambda x, y: x + y >= 7)
+for i in range(16):
+    G[80 + i] = u(*(arm for bit, arm in ((8, N), (4, S), (2, E), (1, W)) if i & bit))
 rows = ",\n".join("    " + ", ".join(f'x"{b:02X}"' for b in c) for c in G)
 Path(__file__).with_name("monogrid_rom_pkg.vhd").write_text(
     f"""-- Copyright (C) 2026 anarkiwi

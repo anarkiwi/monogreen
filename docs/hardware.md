@@ -57,9 +57,9 @@ Monogrid's lit dots capture as (50, 255, 99), against about (48, 250, 100) inten
 ## Smoke test
 
 `tools/smoke.json`, all steps correct: [contact sheet](img/smoke.png), left to right then down: as loaded, Rings,
-Weave, Drift, Automaton, Rings without auto strike, hold, strike on, strike off, clear, running again, level
-75, 50, 25, 0 and 100%. Full size: [Rings](img/rings.png), [Weave](img/weave.png), [Drift](img/drift.png),
-[Automaton](img/automaton.png).
+Weave, Drift, Circuit, Swell, Plume, Listing, Mirror, Mirror with the input gate and another shape, Rings with
+the input gate, without it, hold, strike on, strike off, clear, running again, level 75, 50, 25, 0 and 100%.
+The source was a bright disc on black. Full size: [Rings](img/rings.png), [Weave](img/weave.png), [Drift](img/drift.png), [Circuit](img/circuit.png), [Swell](img/swell.png), [Plume](img/plume.png), [Listing](img/listing.png), [Mirror](img/mirror.png).
 
 ## Tools
 

@@ -21,6 +21,11 @@
   ghost per cell; a second change drops the older one.
 - **Engine.** 13 clocks per cell, once per vertical period, run below the picture so characters never tear.
   Steps are counted in vertical periods, so 60 Hz formats run faster than 24 to 30 Hz ones.
+- **Neighbours.** Cells are written top left to bottom right, so a piece reads cells above and left as already
+  updated, and cells right and below as they were. Circuit relies on this: each cell takes the lines arriving
+  from above and left, so lines always join.
+- **Input luma.** One low-passed 4-bit sample per cell, in one more block RAM. Mirror maps it to glyphs by
+  brightness; S10 lets a cell step only where it is in the upper half.
 - **No multipliers.** 32 brightness levels index a YUV table. `.u` carries Cr and `.v` Cb
   ([hardware.md](hardware.md#chroma-order)).
 - **Glyphs** are original geometry from `monogrid.py`. Do not import the Commodore character ROM.
@@ -30,12 +35,9 @@ order of events shapes the picture.
 
 ## Roadmap
 
-1. Replace or rework Automaton, which overlaps danyel/Elementary and Cascade: make it clearly
-   character-based. A strike reseeds it only when it lands on a step, so slow rates miss most strikes.
-2. Grow to 6 to 8 pieces. Give S10 a job, such as seeding cells from input luma.
-3. syncsummoner: P1 and S7 suit frame-locked CC writes; P2, P4 and P12 suit audio envelopes. Its judging may
+1. syncsummoner: P1 and S7 suit frame-locked CC writes; P2, P4 and P12 suit audio envelopes. Its judging may
    assume output follows the source clip. Run `syncsummoner screen` on renders: strikes jump in brightness.
-4. Submit to [videomancer-community-programs](https://github.com/lzxindustries/videomancer-community-programs)
+2. Submit to [videomancer-community-programs](https://github.com/lzxindustries/videomancer-community-programs)
    under its CONTRIBUTING.md: every variant, hardware test over full control ranges, README, media. Credit
    Robert Henke as inspiration without implying involvement, and disclose AI help.
 

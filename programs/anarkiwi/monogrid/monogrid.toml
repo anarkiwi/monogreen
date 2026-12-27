@@ -5,13 +5,13 @@
 processing_delay_clks = 32
 program_id = "com.anarkiwi.monogrid"
 program_name = "Monogrid"
-program_version = "0.2.0"
+program_version = "0.3.0"
 abi_version = ">=1.0,<2.0"
 author = "anarkiwi"
 license = "GPL-3.0"
 categories = ["Computer", "Pattern"]
 program_type = "synthesis"
-description = "Green-screen character machine: an 80x25 screen with memory, phosphor glow, four pieces and strikes that edit the picture."
+description = "Green-screen character machine: an 80x25 screen with memory, phosphor glow, eight pieces and strikes that edit the picture."
 hardware_compatibility = ["rev_b"]
 core = "yuv444_30b"
 url = "https://github.com/anarkiwi/monogreen"
@@ -19,7 +19,7 @@ url = "https://github.com/anarkiwi/monogreen"
 [[parameter]]
 parameter_id = "rotary_potentiometer_1"
 name_label = "Piece"
-value_labels = ["Rings", "Weave", "Drift", "Automaton"]
+value_labels = ["Rings", "Weave", "Drift", "Circuit", "Swell", "Plume", "Listing", "Mirror"]
 initial_value_label = "Rings"
 
 [[parameter]]
@@ -84,7 +84,7 @@ initial_value_label = "Run"
 
 [[parameter]]
 parameter_id = "toggle_switch_10"
-name_label = "Unused"
+name_label = "Input Gate"
 value_labels = ["Off", "On"]
 initial_value_label = "Off"
 
