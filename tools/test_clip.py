@@ -10,7 +10,7 @@ from PIL import Image
 
 import clip
 
-TOML = Path(__file__).parent.parent / "programs/anarkiwi/monogrid/monogrid.toml"
+TOML = Path(__file__).parent.parent / "programs/anarkiwi/monogreen/monogreen.toml"
 SECOND = 1_000_000_000
 
 

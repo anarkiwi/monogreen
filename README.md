@@ -1,4 +1,4 @@
-# Monogrid
+# Monogreen
 
 An 80x25 green character screen for the [LZX Videomancer](https://lzxindustries.net/products/videomancer):
 a visual instrument with memory, phosphor glow, eight pieces, and strikes that edit the picture. Inspired
@@ -18,7 +18,7 @@ You need a Videomancer with a valid video input, for sync and for the parts that
 
 1. Turn on **Developer Mode** in the Videomancer's SYSTEM menu. Without it the unit refuses this build,
    which is not signed by LZX.
-2. Download [`prebuilt/monogrid.vmprog`](prebuilt/monogrid.vmprog).
+2. Download [`prebuilt/monogreen.vmprog`](prebuilt/monogreen.vmprog).
 3. In LZX Connect use **Choose a program file to try**. Nothing is saved to the card; the program is gone
    when you load another or restart.
 4. Turn Developer Mode off again when you are done.
@@ -86,22 +86,22 @@ captures of a real unit's HDMI output. The traces are the values the unit report
 Everything runs in one image, which holds the FPGA tools and the Videomancer SDK:
 
 ```sh
-docker build -t monogrid .
-alias mg='docker run --rm --user "$(id -u):$(id -g)" -v "$PWD:/work" monogrid'
+docker build -t monogreen .
+alias mg='docker run --rm --user "$(id -u):$(id -g)" -v "$PWD:/work" monogreen'
 mg sim/test.sh                                # simulate every format and check the pictures
 mg python3 sim/still.py 1 30 weave.ppm 720p   # save one simulated picture
-mg tools/build.sh                             # build all variants into prebuilt/monogrid.vmprog
+mg tools/build.sh                             # build all variants into prebuilt/monogreen.vmprog
 ```
 
 | Path | Contents |
 | --- | --- |
-| `programs/anarkiwi/monogrid/` | VHDL, TOML and glyph generator, in the community repository's layout |
+| `programs/anarkiwi/monogreen/` | VHDL, TOML and glyph generator, in the community repository's layout |
 | `sim/` | Verilator raster driver and tests |
 | `tools/` | Build, and hardware capture for a [syncsummoner](https://github.com/anarkiwi/syncsummoner) rig |
 | `docs/design.md` | How it works, and the roadmap |
 | `docs/hardware.md` | What was measured on a real unit |
 
-After editing `monogrid.py`, run it to regenerate `monogrid_rom_pkg.vhd`.
+After editing `monogreen.py`, run it to regenerate `monogreen_rom_pkg.vhd`.
 
 ## License
 
