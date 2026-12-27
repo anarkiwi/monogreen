@@ -5,7 +5,9 @@ a visual instrument with memory, phosphor glow, eight pieces, and strikes that e
 by the look of Robert Henke's [CBM 8032 AV](https://roberthenke.com/concerts/cbm8032av.html); he is not
 involved.
 
-![Rings](docs/img/rings.png)
+![Spirals evolving, and torn by two strikes](docs/img/auto/spirals.png)
+
+*Spirals, captured from a real unit. Each strike tears the waves, and they grow back differently.*
 
 The aim is to submit it to the
 [community programs](https://github.com/lzxindustries/videomancer-community-programs). It can be tried and
