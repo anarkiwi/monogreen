@@ -35,6 +35,8 @@ order of events shapes the picture.
 
 ## Roadmap
 
+Candidate pieces, with prototypes and credits, are in [effects.md](effects.md).
+
 1. syncsummoner: P1 and S7 suit frame-locked CC writes; P2, P4 and P12 suit audio envelopes. Its judging may
    assume output follows the source clip. Run `syncsummoner screen` on renders: strikes jump in brightness.
 2. Submit to [videomancer-community-programs](https://github.com/lzxindustries/videomancer-community-programs)
