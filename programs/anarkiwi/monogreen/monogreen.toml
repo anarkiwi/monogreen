@@ -5,13 +5,13 @@
 processing_delay_clks = 32
 program_id = "com.anarkiwi.monogreen"
 program_name = "Monogreen"
-program_version = "0.4.0"
+program_version = "0.5.0"
 abi_version = ">=1.0,<2.0"
 author = "anarkiwi"
 license = "GPL-3.0"
 categories = ["Computer", "Pattern"]
 program_type = "synthesis"
-description = "Green-screen character machine: an 80x25 screen with memory, phosphor glow, eight pieces and strikes that edit the picture."
+description = "Cellular automata on a green 80x25 character screen, with phosphor glow and strikes that edit the picture."
 hardware_compatibility = ["rev_b"]
 core = "yuv444_30b"
 url = "https://github.com/anarkiwi/monogreen"
@@ -19,8 +19,8 @@ url = "https://github.com/anarkiwi/monogreen"
 [[parameter]]
 parameter_id = "rotary_potentiometer_1"
 name_label = "Piece"
-value_labels = ["Rings", "Spirals", "Plasma", "Circuit", "Swell", "Plume", "Listing", "Mirror"]
-initial_value_label = "Rings"
+value_labels = ["Spirals", "Forest", "Plasma", "Maze", "Swell", "Plume", "Lattice", "Mirror"]
+initial_value_label = "Spirals"
 
 [[parameter]]
 parameter_id = "rotary_potentiometer_2"

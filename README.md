@@ -1,9 +1,10 @@
 # Monogreen
 
 An 80x25 green character screen for the [LZX Videomancer](https://lzxindustries.net/products/videomancer):
-a visual instrument with memory, phosphor glow, eight pieces, and strikes that edit the picture. Inspired
-by the look of Robert Henke's [CBM 8032 AV](https://roberthenke.com/concerts/cbm8032av.html); he is not
-involved.
+a visual instrument that draws published cellular automata and other evolving systems in PETSCII-style
+characters, with phosphor glow and strikes that edit the picture. The green screen, and the idea that notes modify
+what is already there, come from Robert Henke's
+[CBM 8032 AV](https://roberthenke.com/concerts/cbm8032av.html); he is not involved.
 
 ![Spirals evolving, and torn by two strikes](docs/img/auto/spirals.png)
 
@@ -30,26 +31,28 @@ You need a Videomancer with a valid video input, for sync and for the parts that
 | P1 | Piece, see below |
 | P2 | Step rate |
 | P3 | Shape: 4 variants per piece |
-| P4 | Density: share of cells that change per step; ink in Listing, thinning in Plume |
+| P4 | Density: share of cells that change per step; growth in Forest, walkers in Maze, thinning in Plume |
 | P5 | Phosphor length |
 | P6 | Scanline depth (not at 480i or 576i) |
-| S7 | Strike, on either edge: flips blocks, and in Rings to Swell changes what they do next |
+| S7 | Strike, on either edge: flips blocks, and in all but Plume and Mirror changes what they do next |
 | S8 | Strike every 16 steps |
 | S9 | Hold |
 | S10 | Input gate: cells change only where the input is bright |
 | S11 | Clear |
 | P12 | Level, fades to black |
 
-| Piece | |
-| --- | --- |
-| Rings | Bars moving out from the centre |
-| Spirals | Waves that chase each other and curl into spirals |
-| Plasma | Folding bands of shading that keep changing pattern |
-| Circuit | Lines that reroute themselves and always join up |
-| Swell | A wave surface with thinner textures below |
-| Plume | Characters rising and spreading from a vent |
-| Listing | A scrolling printout |
-| Mirror | The input picture, drawn in characters |
+| Piece | | After |
+| --- | --- | --- |
+| Spirals | Waves that chase each other and curl into spirals | Greenberg and Hastings 1978; Griffeath |
+| Forest | Trees grow, and fire sweeps through them | Drossel and Schwabl 1992 |
+| Plasma | Folding bands of shading that keep changing pattern | 4mat's PETSCII plasmas |
+| Maze | Walkers turn at diagonals and flip them | Ruijgrok and Cohen 1988; Langton 1986; `10 PRINT` |
+| Swell | A wave surface with thinner textures below | |
+| Plume | Characters rising and spreading from a vent | |
+| Lattice | Clusters that grow and break up, by four numbered rules | Wolfram 2002 |
+| Mirror | The input picture, drawn in characters | |
+
+Sources are given in full in [docs/effects.md](docs/effects.md).
 
 Tested on hardware over HDMI in and out; see [docs/hardware.md](docs/hardware.md) for each format. Reports from analog, dual
 and standalone routing are especially useful: please
@@ -73,11 +76,11 @@ captures of a real unit's HDMI output. The traces are the values the unit report
 
 ![Rate and Phosphor ramps](docs/img/auto/knobs.png)
 
-**Strike, Hold and Clear**. A strike flips blocks, and reroutes their lines, even while the piece is held:
+**Strike, Hold and Clear**. A strike flips blocks, and sets Forest alight, even while the piece is held:
 
-![Strike, Hold and Clear on Circuit](docs/img/auto/strikes.png)
+![Strike, Hold and Clear on Forest](docs/img/auto/strikes.png)
 
-**Input picture**, a soft white disc. Mirror draws it in each shape, then the input gate confines Rings to it:
+**Input picture**, a soft white ribbon. Mirror draws it in each shape, then the input gate confines Spirals to it:
 
 ![Mirror and the input gate](docs/img/auto/input.png)
 
@@ -91,7 +94,7 @@ Everything runs in one image, which holds the FPGA tools and the Videomancer SDK
 docker build -t monogreen .
 alias mg='docker run --rm --user "$(id -u):$(id -g)" -v "$PWD:/work" monogreen'
 mg sim/test.sh                                # simulate every format and check the pictures
-mg python3 sim/still.py 1 60 spirals.ppm 720p # save one simulated picture
+mg python3 sim/still.py 0 60 spirals.ppm 720p # save one simulated picture
 mg tools/build.sh                             # build all variants into prebuilt/monogreen.vmprog
 ```
 
@@ -107,5 +110,4 @@ After editing `monogreen.py`, run it to regenerate `monogreen_rom_pkg.vhd`.
 
 ## License
 
-GPL-3.0-only. Developed with the help of AI tools. The ideas behind the pieces are credited in
-[docs/effects.md](docs/effects.md).
+GPL-3.0-only. Developed with the help of AI tools.

@@ -1,8 +1,12 @@
 # Evolving pieces: designs and credits
 
-Spirals and Plasma are in the program. The rest are candidates, prototyped with `tools/prototype.py`. Each fits
-the engine: one pass per step, and a few neighbours read per cell. Everything is drawn with this project's
+Spirals, Forest, Maze, Lattice and Plasma are in the program. The others were prototyped with `tools/prototype.py`.
+Each automaton makes one pass per step and reads four neighbours per cell. Everything is drawn with this project's
 PETSCII-style characters. Code, tables and glyph orders are our own.
+
+The pieces should not look like CBM 8032 AV, which inspired the program. Its
+[published stills](https://roberthenke.com/concerts/cbm8032av.html) include concentric rings, right-angled line
+mazes, vertical bars, solid blocks and screens of digits, so those are avoided here.
 
 ```sh
 python3 tools/prototype.py captures/proto [STEPS] [SEED]   # needs numpy, numba and Pillow
@@ -16,9 +20,10 @@ differ after it; "by chance" is what two unrelated runs of the piece would give.
 | Rule | Cells changing per step | Differs after 10, 200, 900 steps | By chance | Verdict |
 | --- | --- | --- | --- | --- |
 | Spirals | 40% | 46%, 84%, 88% | 85% | Built |
-| Maze | 3% | 26%, 52%, 53% | 50% | Build |
-| Lattice | 11 to 24% | 37 to 41%, 44 to 50%, 38 to 51% | 49% | Build, with renewal |
-| Topple | 50% | 54%, 74%, 72% | 74% | Build, after flash screening |
+| Maze | 3% | 26%, 52%, 53% | 50% | Built, as a lattice gas |
+| Forest | 4 to 5% | 18 to 61%, 22 to 37%, 0 to 32% | | Built |
+| Lattice | 11 to 24% | 37 to 41%, 44 to 50%, 38 to 51% | 49% | Built, with renewal |
+| Topple | 50% | 54%, 74%, 72% | 74% | Not built: solid blocks and thin lines, see above |
 | Ember | 80% | 9%, 0%, 0% | | Drop: forgets strikes, looks like Plume |
 | Loom | 48% | 40%, 27%, 16% | | Drop: settles to a flat texture |
 
@@ -41,19 +46,32 @@ curl into spirals around defects. Left alone, two things go wrong, and each has 
   Media", SIAM J. Appl. Math. 34 (1978); D. Griffeath's cyclic cellular automaton, studied in R. Fisch,
   J. Gravner and D. Griffeath, Statistics and Computing 1 (1991).
 
+## Forest
+
+Bare ground grows trees, which thicken through six ages. Now and then lightning sets one alight; a burning tree takes
+the trees beside it and leaves bare ground.
+
+- Strike: sets blocks alight. A large fire can sweep away the effect of an earlier strike.
+- Shape: A and B are sparse, C and D dense; B and D use bars. Density: how fast trees grow. Input gate: the forest grows
+  and burns only where the picture is bright.
+- Hardware: the reads and the glyph bank of Spirals, so a fire can start from a Spirals picture. Ages are our addition.
+- Over 20,000 steps the forest stays about half full, with at most 7% of cells burning at once.
+- After: B. Drossel and F. Schwabl, "Self-organized critical forest-fire model", Phys. Rev. Lett. 69, 1629 (1992).
+
 ## Maze
 
-Called `mirrors` in the prototype.
+A field of diagonals crossed by walkers. A walker turns at the diagonal it meets and flips it, so every path rewrites
+the maze for the next. The characters fill in on the side a walker leaves from.
 
-A maze of diagonal lines. Eight walkers cross it; each turns at the diagonal it meets and flips it, so every
-path rewrites the maze for the next.
-
-- Strike: flips the diagonals in its blocks, which sends every later path another way.
-- Shape: diagonals, arcs, or mixed. Density: number of walkers. Rate: cells walked per step.
-- Hardware: a position and direction per walker, about 14 bits each, moved between passes.
-- After: the maze of `10 PRINT CHR$(205.5+RND(1)); : GOTO 10`, discussed in N. Montfort and others, *10 PRINT*
-  (MIT Press, 2012); Th. W. Ruijgrok and E. G. D. Cohen's mirror model, Phys. Lett. A 133, 415 (1988), and
-  later work on mirrors that flip.
+- Strike: flips the diagonals in its blocks, which sends later walkers another way.
+- Shape: A mirrors that flip; B rotators that flip, which turn walkers left or right as Langton's ant does; C and D the
+  same two without flipping, where walkers circle in closed loops. Density: number of walkers.
+- Hardware: a lattice gas. Five bits in the glyph code hold the mirror and a walker leaving on each side, and each cell
+  collects the walkers leaving its neighbours. The edges reflect. Cells are rarely refilled, which holds the
+  number of walkers to Density.
+- After: Th. W. Ruijgrok and E. G. D. Cohen, "Deterministic lattice gas models", Phys. Lett. A 133, 415 (1988);
+  C. G. Langton, "Studying artificial life with cellular automata", Physica D 22, 120 (1986); and the maze of
+  `10 PRINT CHR$(205.5+RND(1)); : GOTO 10`, discussed in N. Montfort and others, *10 PRINT* (MIT Press, 2012).
 
 ## Topple
 
@@ -79,18 +97,17 @@ avalanches of any size.
 ## Lattice
 
 A cell is live or empty, and its next state depends on itself and on how many of its four neighbours are live.
-Live cells are drawn as line characters with an arm towards each live neighbour, so networks grow and break up.
+Live cells are shaded by that number, so clusters show brighter inside than at their edges.
 
+- Strike: swaps live and empty cells in its blocks. Density: share of cells updated; at 100% the rule is exact.
+- Shape: Wolfram's codes 622, 314, 665 and 899.
 - After: the two-dimensional cellular automata in Stephen Wolfram, *A New Kind of Science* (Wolfram Media, 2002),
   [pages 170](https://www.wolframscience.com/nks/p170/) to [173](https://www.wolframscience.com/nks/p173/), whose
   code numbers are used here.
 - All 1024 rules of this kind were screened from random starts, for lasting change without a loop, few cells
-  changing at once, and strikes that spread. Codes 622, 314 and 899 make the best networks. Code 942, the
-  book's example of intricate growth, fills in and stops.
-- Over 20,000 steps most of these fall into loops of a few steps; of nine codes, only 665 stayed active in
-  all four runs. The piece would need patches that start again, as Spirals has.
-- Hardware: the reads Spirals already makes. Open question: arms towards the cells right and below would be a
-  step late, because those cells have not been updated yet.
+  changing at once, and strikes that spread. Code 942, the book's example of intricate growth, fills in and stops.
+- Left alone, most codes fall into loops within a few thousand steps. As in Spirals, a patch starts again from random
+  cells every 128 steps, which kept all four codes changing for 20,000 steps.
 - Also considered from the book: [rough-edged growth](https://www.wolframscience.com/nks/p177/) from eight neighbours,
   which only fills in; [two-dimensional Turing machines](https://www.wolframscience.com/nks/p184/), whose moving heads
   are close to Maze; and [block automata](https://www.wolframscience.com/nks/p459/) that conserve their cells, as

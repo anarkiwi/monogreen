@@ -79,27 +79,30 @@ architecture monogreen of program_top is
   type t_sync is array (0 to C_PROCESSING_DELAY_CLKS - 1) of std_logic_vector(3 downto 0);
   signal sync : t_sync := (others => (others => '1'));
   -- engine
-  constant RINGS   : natural := 0;
-  constant SPIRALS : natural := 1;
+  constant SPIRALS : natural := 0;
+  constant FOREST  : natural := 1;
   constant PLASMA  : natural := 2;
-  constant CIRCUIT : natural := 3;
+  constant MAZE    : natural := 3;
   constant SWELL   : natural := 4;
   constant PLUME   : natural := 5;
-  constant LISTING : natural := 6;
+  constant LATTICE : natural := 6;
   constant MIRROR  : natural := 7;
   signal busy, step, strike, s7_d, hit, rare, gate : std_logic := '0';
   signal st : integer range 0 to 12 := 0;
   signal n : unsigned(10 downto 0) := (others => '0');
   signal x : unsigned(6 downto 0) := (others => '0');
   signal y : unsigned(4 downto 0) := (others => '0');
-  signal dx, dy : unsigned(6 downto 0) := (others => '0');
-  signal d, t, v : unsigned(7 downto 0) := (others => '0');
+  signal t : unsigned(7 downto 0) := (others => '0');
   signal fcnt : unsigned(3 downto 0) := (others => '0');
   signal agediv : unsigned(2 downto 0) := (others => '0');
   signal age_en, inv, side : std_logic := '0';
-  signal c_cur, c_prev, nb, nb2, g_ring, g_spiral, g_circuit, g_swell, g_plume, g_list, g_tone, g_new : byte
+  signal c_cur, c_prev, g_spiral, g_forest, g_maze, g_lattice, g_swell, g_plume, g_tone, g_new : byte
     := (others => '0');
-  signal left_old, left_new : byte := (others => '0');  -- the cell to the left, before and after this pass
+  signal left_old : byte := (others => '0');  -- the cell to the left, before this pass
+  -- What an automaton sees: its four neighbours before this pass, blank beyond the edges
+  signal automaton : std_logic := '0';
+  signal above_c, below_c, left_c, right_c : byte := (others => '0');
+  signal nb : byte := (others => '0');  -- the cell Plume reads
   signal c_age : unsigned(3 downto 0) := (others => '0');
   signal lfsr : std_logic_vector(15 downto 0) := x"ACE1";
   signal rnd : std_logic_vector(15 downto 0) := (others => '0');
@@ -108,19 +111,18 @@ architecture monogreen of program_top is
   signal shape : unsigned(1 downto 0) := (others => '0');
   signal wave1, wave2, height : unsigned(7 downto 0) := (others => '0');
   signal above : signed(9 downto 0) := (others => '0');  -- dots from the foot of the cell up to the wave
-  signal text_line : std_logic_vector(7 downto 0) := (others => '0');
   signal c_luma : std_logic_vector(3 downto 0) := (others => '0');
   -- Working memory. Each piece uses its own part:
-  --   0 to 79   Spirals: the row above before this pass.  Plasma: the column buffer
+  --   0 to 79   automata: the row above before this pass.  Plasma: the column buffer
   --   128..152  Plasma: the row buffer
-  --   192..255  Rings, Swell: how far strikes have moved each 8x8 block in time
+  --   192..255  Swell: how far strikes have moved each 8x8 block in time
   type t_aux is array (0 to 255) of byte;
   signal m_aux : t_aux := (others => (others => '0'));
   signal a_addr, a_waddr : unsigned(7 downto 0) := (others => '0');
   signal a_we : std_logic := '0';
   signal q_aux, a_wdata : byte := (others => '0');
   signal tb, moved : unsigned(7 downto 0) := (others => '0');  -- block time, and its offset from t
-  signal nucleus, renew, patch : std_logic := '0';
+  signal nucleus, bolt, renew, patch : std_logic := '0';
   signal patch_x : unsigned(2 downto 0) := (others => '0');
   signal patch_y : unsigned(1 downto 0) := (others => '0');
   -- Plasma: wave phases for this cell, this row and this step, and the buffers' values
@@ -139,19 +141,9 @@ architecture monogreen of program_top is
   signal l_col : unsigned(6 downto 0) := (others => '0');
   signal l_avg : unsigned(9 downto 0) := (others => '0');
 
-  -- Line glyphs carry their open sides in the low bits.
-  constant C_LINES : std_logic_vector(2 downto 0) := "101";
-  constant NORTH : natural := 3;
-  constant SOUTH : natural := 2;
-  constant EAST  : natural := 1;
-  constant WEST  : natural := 0;
-  function opens(g : byte; side : natural) return std_logic is
-  begin
-    if g(6 downto 4) = C_LINES then return g(side); else return '0'; end if;
-  end function;
-
-  -- Spirals glyphs carry the shape, then the phase, in the low bits.
+  -- Spirals, Forest and Lattice glyphs carry a shape, then a phase, in the low bits.
   constant C_CYCLE : std_logic_vector(1 downto 0) := "11";
+  constant BURNING : unsigned(2 downto 0) := "111";
   function in_cycle(g : byte) return boolean is
   begin
     return g(6 downto 5) = C_CYCLE;
@@ -159,6 +151,28 @@ architecture monogreen of program_top is
   function at_phase(g : byte; p : unsigned(2 downto 0)) return boolean is
   begin
     return in_cycle(g) and unsigned(g(2 downto 0)) = p;
+  end function;
+  -- Lattice cells are live from phase 3 up.
+  function live(g : byte) return natural is
+  begin
+    if in_cycle(g) and unsigned(g(2 downto 0)) >= 3 then return 1; else return 0; end if;
+  end function;
+  -- By shape, in Wolfram's numbering: bit 2n + c is the next state of a cell in state c with n live neighbours.
+  type t_codes is array (0 to 3) of std_logic_vector(9 downto 0);
+  constant C_CODES : t_codes := (
+    std_logic_vector(to_unsigned(622, 10)), std_logic_vector(to_unsigned(314, 10)),
+    std_logic_vector(to_unsigned(665, 10)), std_logic_vector(to_unsigned(899, 10)));
+
+  -- Maze glyphs carry which way the mirror leans, then a walker leaving on each side, in the low bits.
+  constant C_MAZE : std_logic_vector(1 downto 0) := "10";
+  constant LEAN  : natural := 4;
+  constant NORTH : natural := 3;
+  constant SOUTH : natural := 2;
+  constant EAST  : natural := 1;
+  constant WEST  : natural := 0;
+  function leaves(g : byte; side : natural) return std_logic is
+  begin
+    if g(6 downto 5) = C_MAZE then return g(side); else return '0'; end if;
   end function;
 
   function triangle(a : unsigned(7 downto 0)) return unsigned is
@@ -169,10 +183,10 @@ architecture monogreen of program_top is
   -- Glyphs from dark to bright, 16 per shape.
   type t_tone is array (0 to 63) of integer range 0 to 127;
   constant C_TONE : t_tone := (
-    0, 0, 16, 19, 32, 33, 34, 38, 35, 64, 66, 67, 71, 65, 8, 8,
+    0, 0, 16, 19, 32, 33, 34, 38, 35, 40, 42, 43, 47, 41, 8, 8,
     0, 0, 1, 1, 2, 2, 3, 3, 4, 4, 5, 5, 6, 6, 7, 8,
     48, 49, 50, 52, 56, 51, 60, 53, 58, 54, 57, 55, 59, 61, 62, 63,
-    80, 81, 82, 84, 88, 83, 92, 85, 90, 86, 89, 87, 91, 93, 94, 95);
+    0, 0, 24, 36, 39, 37, 38, 33, 42, 34, 44, 45, 46, 47, 41, 8);
 
   type t_lvl is array (0 to 15) of integer range 0 to 31;
   constant C_DECAY : t_lvl := (20, 15, 12, 10, 8, 7, 6, 5, 4, 4, 3, 3, 2, 2, 1, 0);
@@ -305,7 +319,8 @@ begin
 
   p_engine : process(clk)
     variable sum : unsigned(8 downto 0);
-    variable e, s, turn : std_logic;
+    variable to_n, to_s, to_e, to_w, m : std_logic;
+    variable near : natural range 0 to 4;
     variable xw, tw : unsigned(7 downto 0);
     variable final : byte;
     variable ahead : unsigned(2 downto 0);
@@ -315,7 +330,12 @@ begin
       we <= '0'; a_we <= '0';
       if start = '1' then
         busy <= '1'; st <= 0; n <= (others => '0'); x <= (others => '0'); y <= (others => '0');
-        piece <= unsigned(registers_in(0)(9 downto 7)); shape <= unsigned(registers_in(2)(9 downto 8));
+        piece <= unsigned(registers_in(0)(9 downto 7));
+        case to_integer(unsigned(registers_in(0)(9 downto 7))) is
+          when SPIRALS | FOREST | MAZE | LATTICE => automaton <= '1';
+          when others => automaton <= '0';
+        end case;
+        shape <= unsigned(registers_in(2)(9 downto 8));
         preset <= unsigned(registers_in(2)(9 downto 8)) xor phrase;
         step <= '0'; strike <= '0'; renew <= '0';
         s7_d <= registers_in(6)(0);
@@ -345,9 +365,7 @@ begin
         if st = 12 then st <= 0; else st <= st + 1; end if;
         case st is
           when 0 => e_addr <= n;
-            if x >= 40 then dx <= x - 40; else dx <= 39 - x; end if;
-            if y >= 12 then dy <= "00" & (y - 12); else dy <= "00" & (12 - y); end if;
-            if piece = SPIRALS then a_addr <= '0' & x;
+            if automaton = '1' then a_addr <= '0' & x;
             elsif piece = PLASMA then
               if y = 0 and step = '1' then a_addr <= '0' & (x + 1); else a_addr <= '0' & x; end if;
             else a_addr <= "11" & y(4 downto 3) & x(6 downto 3); end if;
@@ -355,7 +373,7 @@ begin
               if y = 0 then py <= (pt(2), pt(3), others => (others => '0')); end if;
               px <= (pt(0), pt(1), others => (others => '0'));
             end if;
-          when 1 => d <= ('0' & dx) + (dy(6 downto 0) & '0');
+          when 1 =>
             wx <= (triangle(px(0)) + triangle(px(1))) srl 4;
             wy <= (triangle(py(0)) + triangle(py(1))) srl 4;
           when 2 =>
@@ -366,10 +384,8 @@ begin
             else bx <= unsigned(q_aux); end if;
             if step = '1' then a_addr <= "100" & (y + 1); else a_addr <= "100" & y; end if;
           when 3 =>
-            case shape is
-              when "00" => v <= d - tb; when "01" => v <= (d(6 downto 0) & '0') - tb;
-              when "10" => v <= (d xor ('0' & dx)) - tb; when others => v <= (d(5 downto 0) & "00") - tb;
-            end case;
+            if y = 0 then above_c <= x"00"; else above_c <= std_logic_vector(moved); end if;
+            if x = 0 then left_c <= x"00"; else left_c <= left_old; end if;
             xw := '0' & x; tw := tb(6 downto 0) & '0';
             case shape is
               when "00" => wave1 <= shift_left(xw, 1) + tw; wave2 <= shift_left(xw, 1) + xw - tb;
@@ -386,8 +402,7 @@ begin
               when "10" => side <= rnd(8) or rnd(10);
               when others => side <= rnd(8) and rnd(10) and rnd(12);
             end case;
-            if piece = SPIRALS then e_addr <= n + 1;
-            elsif piece = CIRCUIT then e_addr <= n - 80;
+            if automaton = '1' then e_addr <= n + 1;
             elsif piece = PLUME and x < 40 and (y = 24 or (rnd(8) and (rnd(10) or shape(0))) = '1') then e_addr <= n + 1;
             else e_addr <= n + 80; end if;
           when 4 => e_addr <= n + 80; c_cur <= q_cur; c_prev <= q_prev; c_age <= unsigned(q_age);
@@ -397,8 +412,6 @@ begin
             sum := ('0' & triangle(wave1)) + ('0' & triangle(wave2));
             height <= resize(sum - shift_right(sum, 2), 8);
           when 5 =>
-            if dx > (dy(5 downto 0) & '0') and v(2 downto 0) /= 7 then g_ring <= v(3) & "0001" & std_logic_vector(v(2 downto 0) + 1);
-            else g_ring <= v(3) & std_logic_vector(resize(v(2 downto 0), 7) + 1); end if;
             if x = 0 then
               if step = '0' then by <= unsigned(q_aux);
               elsif y = 24 then by <= wy;
@@ -406,14 +419,16 @@ begin
             end if;
             above <= signed(resize(height, 10)) - signed(shift_left(resize(24 - y, 10), 3));
           when 6 => nb <= q_cur;
+            if x = 79 then right_c <= x"00"; else right_c <= q_cur; end if;
             both := bx + by;
             if both(7) = '1' then both := not both; end if;
             if piece = PLASMA then tone_in <= both(6 downto 3); else tone_in <= unsigned(c_luma); end if;
             if lfsr(10 downto 0) = "00000000000" then nucleus <= '1'; else nucleus <= '0'; end if;
-          when 7 => nb2 <= q_cur;
+            if lfsr(13 downto 0) = "00000000000000" then bolt <= '1'; else bolt <= '0'; end if;
+          when 7 =>
+            if y = 24 then below_c <= x"00"; else below_c <= q_cur; end if;
             if renew = '1' and x(6 downto 4) = patch_x and y(4 downto 3) = patch_y then patch <= '1'; else patch <= '0'; end if;
             g_tone <= std_logic_vector(to_unsigned(C_TONE(to_integer(shape & tone_in)), 8));
-            if x = 0 and y = 24 then text_line <= rnd(7 downto 0); end if;
           when 8 =>
             -- Spirals: a cell takes the next phase when a neighbour is already there, or rarely by itself.
             -- It must see its neighbours as they were before this pass, or waves would cross the screen at once.
@@ -421,71 +436,79 @@ begin
             g_spiral <= '0' & C_CYCLE & std_logic_vector(shape) & c_cur(2 downto 0);
             ahead := unsigned(c_cur(2 downto 0)) + 1;
             if not in_cycle(c_cur) or patch = '1' then g_spiral(2 downto 0) <= rnd(11 downto 9);
-            elsif nucleus = '1' or (x /= 0 and at_phase(left_old, ahead)) or (x /= 79 and at_phase(nb, ahead))
-              or (y /= 24 and at_phase(nb2, ahead)) or (y /= 0 and at_phase(std_logic_vector(moved), ahead)) then
+            elsif nucleus = '1' or at_phase(left_c, ahead) or at_phase(right_c, ahead)
+              or at_phase(above_c, ahead) or at_phase(below_c, ahead) then
               g_spiral(2 downto 0) <= std_logic_vector(ahead);
             end if;
 
-            -- Circuit: a cell always meets the lines arriving from above and from the left; now and
-            -- then it chooses new ways out
-            turn := rnd(8) and rnd(10);
-            case shape is
-              when "00" => e := rnd(9); s := rnd(11);
-              when "01" => e := rnd(9) or rnd(12); s := rnd(11) or rnd(8);
-              when "10" => e := opens(left_new, EAST) xor turn; s := opens(nb, SOUTH) xor (rnd(9) and rnd(11));
-              when others => e := rnd(9); s := not rnd(9);
-            end case;
-            if (hit and rare) = '0' then e := opens(c_cur, EAST); s := opens(c_cur, SOUTH); end if;
-            if x = 79 then e := '0'; end if;
-            if y = 24 then s := '0'; end if;
-            g_circuit <= c_cur;
-            if (hit and rare) = '1' or c_cur(6 downto 4) = C_LINES
-              or (x /= 0 and opens(left_new, EAST) = '1') or (y /= 0 and opens(nb, SOUTH) = '1') then
-              g_circuit <= (c_cur(7) and not (hit and rare)) & C_LINES & "00" & e & '0';
-              g_circuit(SOUTH) <= s;
-              if y /= 0 then g_circuit(NORTH) <= opens(nb, SOUTH); end if;
-              if x /= 0 then g_circuit(WEST) <= opens(left_new, EAST); end if;
+            -- Forest: bare ground, trees of six ages, then fire, which burns one step and takes the trees beside it
+            g_forest <= '0' & C_CYCLE & '0' & shape(0) & c_cur(2 downto 0);
+            if not in_cycle(c_cur) then
+              if unsigned(rnd(11 downto 9)) = BURNING then g_forest(2 downto 0) <= "000";
+              else g_forest(2 downto 0) <= rnd(11 downto 9); end if;
+            elsif unsigned(c_cur(2 downto 0)) = BURNING then g_forest(2 downto 0) <= "000";
+            elsif c_cur(2 downto 0) = "000" then
+              g_forest(0) <= hit and rare and not rnd(12) and (shape(1) or not (rnd(11) or rnd(10)));
+            elsif bolt = '1' or at_phase(left_c, BURNING) or at_phase(right_c, BURNING)
+              or at_phase(above_c, BURNING) or at_phase(below_c, BURNING) then
+              g_forest(2 downto 0) <= std_logic_vector(BURNING);
+            elsif hit = '1' and rnd(12 downto 9) = "0000" and c_cur(2 downto 0) /= "110" then
+              g_forest(2 downto 0) <= std_logic_vector(ahead);
+            end if;
+
+            -- Lattice: the next state follows from the cell and how many of its neighbours are live
+            near := live(left_c) + live(right_c) + live(above_c) + live(below_c);
+            m := C_CODES(to_integer(shape))(2 * near + live(c_cur));
+            if not in_cycle(c_cur) or patch = '1' then m := rnd(9); end if;
+            g_lattice <= '0' & C_CYCLE & "00000";
+            if m = '1' then g_lattice(2 downto 0) <= std_logic_vector(to_unsigned(3 + near, 3)); end if;
+
+            -- Maze: walkers enter from the sides, turn at the cell's mirror or rotator, and leave it leaning the
+            -- other way. The edges send them back. Rarely, a cell's walkers are replaced by one or none.
+            m := c_cur(LEAN);
+            to_e := leaves(left_c, EAST); to_w := leaves(right_c, WEST);
+            to_s := leaves(above_c, SOUTH); to_n := leaves(below_c, NORTH);
+            if x = 0 then to_e := leaves(c_cur, WEST); end if;
+            if x = 79 then to_w := leaves(c_cur, EAST); end if;
+            if y = 0 then to_s := leaves(c_cur, NORTH); end if;
+            if y = 24 then to_n := leaves(c_cur, SOUTH); end if;
+            g_maze <= '0' & C_MAZE & (m xor (not shape(1) and (to_e xor to_w xor to_s xor to_n))) & "0000";
+            if (shape(0) xor m) = '0' then g_maze(NORTH) <= to_e; g_maze(SOUTH) <= to_w;
+            else g_maze(NORTH) <= to_w; g_maze(SOUTH) <= to_e; end if;
+            if m = '0' then g_maze(EAST) <= to_n; g_maze(WEST) <= to_s;
+            else g_maze(EAST) <= to_s; g_maze(WEST) <= to_n; end if;
+            if nucleus = '1' or c_cur(6 downto 5) /= C_MAZE then
+              g_maze <= '0' & C_MAZE & m & "0000";
+              if c_cur(6 downto 5) /= C_MAZE then g_maze(LEAN) <= rnd(9); end if;
+              g_maze(to_integer(unsigned(rnd(11 downto 10)))) <= hit and rare;
             end if;
 
             -- Swell: bars of eighths at the surface, thinner textures with depth
             if above <= 0 then g_swell <= x"00";
             elsif above < 8 then g_swell <= "00000" & std_logic_vector(above(2 downto 0));
             elsif above < 24 then g_swell <= x"08";
-            elsif above < 56 then g_swell <= x"40";
+            elsif above < 56 then g_swell <= x"28";
             elsif above < 104 then g_swell <= "00010" & std_logic_vector(wave1(4 downto 2));
             else g_swell <= x"10"; end if;
 
             -- Plume: glyphs leave a vent at the bottom centre, and thin out as they travel
-            if y = 24 and x >= 38 and x < 42 then g_plume <= t(4) & "1000" & std_logic_vector(t(3 downto 1));
+            if y = 24 and x >= 38 and x < 42 then g_plume <= t(4) & "0101" & std_logic_vector(t(3 downto 1));
             elsif (rare and not hit) = '1' then g_plume <= x"00";
             elsif x >= 40 and (side = '1' or y = 24) then g_plume <= left_old;
             else g_plume <= nb; end if;
           when 9 =>
-            -- Listing: lines scroll up; each new one has its own indent, length and, rarely, reverse
-            if y /= 24 then g_list <= nb;
-            elsif x < unsigned(text_line(1 downto 0)) & "00" or x > unsigned(text_line(6 downto 2)) & "11" or hit = '0'
-              or rare = '1' then g_list <= (text_line(7) and text_line(4) and text_line(2)) & "0000000";
-            else
-              g_list <= (text_line(7) and text_line(4) and text_line(2)) & "010" & rnd(11 downto 8);
-              case shape is
-                when "00" => null;
-                when "01" => g_list(5 downto 4) <= "11";
-                when "10" => g_list(6 downto 4) <= "000";
-                when others => g_list(6 downto 4) <= C_LINES;
-              end case;
-            end if;
             gate <= step and (not registers_in(6)(3) or c_luma(3));
             inv <= strike and (x(4) xor seed(0)) and (y(3) xor seed(1)) and (x(3) or seed(2));
           when 10 =>
             g_new <= c_cur;
             if gate = '1' then
               case to_integer(piece) is
-                when RINGS => if hit = '1' then g_new <= g_ring; end if;
                 when SPIRALS => if (hit = '1' and rare = '0') or patch = '1' then g_new <= g_spiral; end if;
-                when CIRCUIT => g_new <= g_circuit;
+                when FOREST => g_new <= g_forest;
+                when MAZE => g_new <= g_maze;
+                when LATTICE => if hit = '1' or patch = '1' then g_new <= g_lattice; end if;
                 when SWELL => if hit = '1' then g_new <= g_swell; end if;
                 when PLUME => g_new <= g_plume;
-                when LISTING => g_new <= g_list;
                 when others => if hit = '1' then g_new <= g_tone; end if;  -- Plasma and Mirror
               end case;
             end if;
@@ -493,13 +516,18 @@ begin
             w_addr <= n; we <= '1'; left_old <= c_cur;
             -- a strike changes what the piece works from, not only how the cell looks
             final := (g_new(7) xor inv) & g_new(6 downto 0);
-            if piece = SPIRALS and in_cycle(g_new) then final := g_new(7 downto 3) & (g_new(2) xor inv) & g_new(1 downto 0);
-            elsif piece = CIRCUIT and g_new(6 downto 4) = C_LINES then
-              if x /= 79 then final(EAST) := g_new(EAST) xor inv; end if;
-              if y /= 24 then final(SOUTH) := g_new(SOUTH) xor inv; end if;
+            if automaton = '1' then
+              final(7) := g_new(7);
+              if piece = MAZE then final(LEAN) := g_new(LEAN) xor inv;
+              elsif piece = SPIRALS then final(2) := g_new(2) xor inv;
+              elsif inv = '1' then
+                final(6 downto 0) := C_CYCLE & "00000";
+                if piece = FOREST then final(2 downto 0) := std_logic_vector(BURNING);
+                elsif live(g_new) = 0 then final(1 downto 0) := "11"; end if;
+              end if;
             end if;
             if registers_in(6)(4) = '1' then final := x"00"; end if;
-            left_new <= final; w_cur <= final;
+            w_cur <= final;
             if final /= c_cur then
               w_prev <= c_cur; w_age <= x"0";
             else
@@ -507,7 +535,7 @@ begin
               if age_en = '1' and c_age /= 15 then w_age <= std_logic_vector(c_age + 1); else w_age <= std_logic_vector(c_age); end if;
             end if;
             case to_integer(piece) is
-              when SPIRALS => a_we <= '1'; a_waddr <= '0' & x; a_wdata <= c_cur;
+              when SPIRALS | FOREST | MAZE | LATTICE => a_we <= '1'; a_waddr <= '0' & x; a_wdata <= c_cur;
               when PLASMA => a_we <= '1';
                 if y = 0 then a_waddr <= '0' & x; a_wdata <= std_logic_vector(bx);
                 else a_waddr <= "100" & y; a_wdata <= std_logic_vector(by); end if;
