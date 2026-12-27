@@ -2,9 +2,8 @@
 
 An 80x25 green character screen for the [LZX Videomancer](https://lzxindustries.net/products/videomancer):
 a visual instrument that draws published cellular automata and other evolving systems in PETSCII-style
-characters, with phosphor glow and strikes that edit the picture. The green screen, and the idea that notes modify
-what is already there, come from Robert Henke's
-[CBM 8032 AV](https://roberthenke.com/concerts/cbm8032av.html); he is not involved.
+characters, with phosphor glow and strikes that edit the picture. It was inspired by Robert Henke's
+[CBM 8032 AV](https://roberthenke.com/concerts/cbm8032av.html).
 
 ![Spirals evolving, and torn by two strikes](docs/img/auto/spirals.png)
 
