@@ -21,13 +21,14 @@
   ghost per cell; a second change drops the older one.
 - **Engine.** 13 clocks per cell, once per vertical period, run below the picture so characters never tear.
   Steps are counted in vertical periods, so 60 Hz formats run faster than 24 to 30 Hz ones.
-- **Neighbours.** Cells are written top left to bottom right, so a piece reads cells above and left as already
-  updated, and cells right and below as they were. Circuit relies on this: each cell takes the lines arriving
-  from above and left, so lines always join.
+- **Neighbours.** Cells are written top left to bottom right, so the cells above and left have already changed when
+  a cell is updated. An automaton must see all four as they were, so the engine keeps the old left cell and row above.
+- **State.** An automaton's whole state is in the character codes: a phase for Spirals, Forest and Lattice, and a mirror
+  and four walkers for Maze. Each can therefore start from whatever another piece left on screen.
 - **Input luma.** One low-passed 4-bit sample per cell, in two more block RAMs. Mirror maps it to glyphs by
   brightness; S10 lets a cell step only where it is in the upper half.
-- **Working memory.** One block RAM: Spirals keeps the row above as it was before the pass, Plasma its column
-  and row buffers, and Rings and Swell a time offset for each 8x8 block.
+- **Working memory.** One block RAM: the automata keep the row above as it was before the pass, Plasma its
+  column and row buffers, and Swell a time offset for each 8x8 block.
 - **No multipliers.** 32 brightness levels index a YUV table. `.u` carries Cr and `.v` Cb
   ([hardware.md](hardware.md#chroma-order)).
 - **Glyphs** are original geometry from `monogreen.py`. Do not import the Commodore character ROM.
@@ -35,18 +36,20 @@
 ## Strikes
 
 The central idea is that a strike edits what the piece works from, so the order of events shapes the picture.
-Every strike reverses a random set of blocks. What happens after that depends on the piece:
+What it does depends on the piece:
 
-| Piece | A strike also |
+| Piece | A strike |
 | --- | --- |
-| Rings, Swell | moves its blocks 40 steps in time; they fall back into line one step at a time, over 80 steps |
+| Swell | moves its blocks 40 steps in time; they fall back into line one step at a time, over 80 steps |
 | Spirals | moves its blocks half a cycle on, which tears the waves |
+| Forest | sets its blocks alight |
 | Plasma | bends the column buffer, which slides out over the next screen width |
-| Circuit | opens or closes the east and south ends of its cells, so the lines beyond reroute |
-| Plume, Listing | nothing: the reversed characters travel with the picture |
+| Maze | flips its mirrors, so later walkers go another way |
+| Lattice | swaps live and dead cells |
+| Plume | nothing: the reversed characters travel with the picture |
 | Mirror | nothing: the cells are redrawn from the input |
 
-Rings repeats every 16 steps, so a struck block passes through alignment twice on its way back.
+Every strike edits a random set of blocks. Outside the automata, it also reverses their characters.
 
 ## Roadmap
 

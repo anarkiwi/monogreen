@@ -19,10 +19,10 @@ DOTS = {
     "480i": (1, 2, 40, 40),
 }
 STRIKE, HOLD, GATE, CLEAR = 1, 4, 8, 16
-RINGS, SPIRALS, PLASMA, CIRCUIT, SWELL, MIRROR = 0, 1, 2, 3, 4, 7
+SPIRALS, FOREST, PLASMA, MAZE, SWELL, PLUME, LATTICE, MIRROR = range(8)
 REFERENCE = "480p"
-# periods each piece runs: Spirals form, and Plasma, Plume and Listing enter from an edge
-RUN = (6, 30, 30, 6, 6, 30, 30, 6)
+# periods each piece runs: Spirals form, and Plasma and Plume enter from an edge
+RUN = (30, 30, 30, 6, 6, 30, 6, 6)
 
 
 def running(piece):
@@ -93,10 +93,10 @@ def test_clear_and_level_reach_black(fmt):
 
 
 def test_strike_inverts_whole_cells_under_hold():
-    regs = held(running(0))
+    regs = held(running(SWELL))
     struck = (*regs[:6], regs[6] ^ STRIKE, regs[7])
-    before = dots(picture(0, "480p"), "480p")
-    after = dots(picture(0, "480p", tail=(struck,) * 2), "480p")
+    before = dots(picture(SWELL, "480p"), "480p")
+    after = dots(picture(SWELL, "480p", tail=(struck,) * 2), "480p")
     changed = (before != after).reshape(25, 8, 80, 8).mean((1, 3))
     assert set(np.unique(changed)) == {0.0, 1.0}
 
@@ -108,12 +108,70 @@ def unstruck(piece, periods, fmt="480p", toggles=0, shape=0):
     return dots(np.frombuffer(raw, np.uint8).reshape(*SIZES[fmt][::-1], 3), fmt)
 
 
-@pytest.mark.parametrize("shape", [0, 256, 512, 768])
-def test_circuit_lines_join_across_cells(shape):
-    cells = unstruck(CIRCUIT, 12, shape=shape)
-    assert 0.02 < cells.mean() < 0.98
-    np.testing.assert_array_equal(cells[:, 7:-1:8], cells[:, 8::8])
-    np.testing.assert_array_equal(cells[7:-1:8], cells[8::8])
+def cells(mask):
+    """The 8x8 dots of each cell, as (25, 80, 8, 8)."""
+    return mask.reshape(25, 8, 80, 8).transpose(0, 2, 1, 3)
+
+
+def beside(mask):
+    """How many of each cell's four neighbours are set; there are none beyond the edges."""
+    p = np.pad(mask.astype(int), 1)
+    return p[:-2, 1:-1] + p[2:, 1:-1] + p[1:-1, :-2] + p[1:-1, 2:]
+
+
+@pytest.mark.parametrize("shape, code", enumerate((622, 314, 665, 899)))
+def test_lattice_follows_wolframs_rule(shape, code):
+    now, after = (
+        cells(unstruck(LATTICE, n, shape=shape * 256)).any((2, 3)) for n in (20, 21)
+    )
+    assert (now != after).any()
+    np.testing.assert_array_equal(after, code >> (2 * beside(now) + now) & 1)
+
+
+def test_forest_fire_spreads_to_trees_and_burns_out():
+    regs = (PIECES[FOREST][0], 1023, 256, 1023, 0, 600, 0, 1023)
+    burnt = (*regs[:6], STRIKE, regs[7])
+    now, after = (
+        cells(
+            dots(
+                np.frombuffer(
+                    simulate([regs] * 20 + [burnt] * n + [held(burnt)] * 2, "480p"),
+                    np.uint8,
+                ).reshape(480, 720, 3),
+                "480p",
+            )
+        )[..., 0].sum(2)
+        for n in (4, 5)
+    )
+    fire, tree = now == 8, (now > 0) & (now < 8)
+    caught = tree & (beside(fire) > 0)
+    assert fire.any() and caught.any()
+    assert (after[fire] == 0).all()
+    assert (after[caught] == 8).all()
+    spared = tree & ~caught & (after != 8)
+    assert set(np.unique(after[spared] - now[spared])) == {0, 1}
+    assert (tree & ~caught & (after == 8)).sum() <= 2
+    assert after[now == 0].max() == 1
+
+
+def leaning(mask):
+    """Which way each Maze cell leans (+1, -1, or 0 if it is solid), and whether a walker is in it."""
+    c = cells(mask)
+    rising, falling = (
+        c[..., np.arange(8), d].all(-1) for d in (np.arange(8)[::-1], np.arange(8))
+    )
+    return rising.astype(int) - falling, c.sum((2, 3)) > 16
+
+
+@pytest.mark.parametrize("shape, flips", [(0, True), (256, True), (512, False)])
+def test_maze_mirrors_flip_only_where_walkers_pass(shape, flips):
+    (now, _), (after, walker) = (
+        leaning(unstruck(MAZE, n, shape=shape)) for n in (20, 21)
+    )
+    turned = now * after == -1
+    assert walker.any() and not walker.all()
+    assert turned.any() == flips
+    assert not turned[~walker].any()
 
 
 @pytest.mark.parametrize("fmt", ["1080p", "1080i", "720p", "576p", "480i"])
@@ -131,22 +189,19 @@ def test_input_gate_keeps_dark_input_unchanged(piece):
 
 
 def after_strike(piece, toggles, periods=36):
-    """The dots some periods after S7 is set to ``toggles``.
-
-    The default leaves a struck block of Rings half a pattern out of step; a whole pattern would hide it.
-    """
+    """The dots some periods after S7 is set to ``toggles``."""
     regs = (PIECES[piece][0], 1023, 512, 1023, 0, 600, 0, 1023)
     raw = simulate([regs] * 30 + [(*regs[:6], toggles, regs[7])] * periods, "480p")
     return dots(np.frombuffer(raw, np.uint8).reshape(480, 720, 3), "480p")
 
 
-@pytest.mark.parametrize("piece", [RINGS, SPIRALS, PLASMA, CIRCUIT, SWELL])
+@pytest.mark.parametrize("piece", [SPIRALS, FOREST, PLASMA, MAZE, SWELL, LATTICE])
 def test_a_strike_changes_what_follows(piece):
     assert (after_strike(piece, 0) != after_strike(piece, STRIKE)).mean() > 0.02
 
 
-@pytest.mark.parametrize("piece", [SPIRALS, PLASMA])
-def test_new_pieces_keep_changing_and_fill_the_range(piece):
+@pytest.mark.parametrize("piece", [SPIRALS, FOREST, PLASMA, MAZE, LATTICE])
+def test_evolving_pieces_keep_changing_and_fill_the_range(piece):
     early, late, later = (unstruck(piece, n) for n in (200, 456, 712))
     for a, b in ((early, late), (late, later), (early, later)):
         assert (a != b).mean() > 0.1

@@ -27,6 +27,8 @@ TONES = [0, 16, 19, 32, 33, 34, 38, 35, 64, 66, 67, 71, 65, 8, 8, 8]
 CYCLE = [0, 16, 32, 34, 64, 67, 65, 8, 65, 67, 64, 34, 33, 16, 0, 0]
 GRAINS = [0, 0, 20, 19] + [66] * 4 + [8] * 8
 LATTICE = 622
+CROWD = [66, 34, 38, 64, 8]
+TREES = [0, 16, 19, 34, 38, 64, 66, 8]
 MAZE = [32, 33, 32 + 128, 33 + 128] * 4
 
 
@@ -113,11 +115,31 @@ def lattice(a, r, t):
     return b
 
 
-def joined(a):
-    """Lattice cells as line glyphs, open towards each live neighbour."""
+def crowded(a):
+    """Lattice cells shaded by how many of their four neighbours are live."""
     p = np.pad(a, 1)
-    sides = 8 * p[:-2, 1:-1] + 4 * p[2:, 1:-1] + 2 * p[1:-1, 2:] + p[1:-1, :-2]
-    return np.where(a == 1, 80 + sides, 0)
+    near = p[:-2, 1:-1] + p[2:, 1:-1] + p[1:-1, 2:] + p[1:-1, :-2]
+    return np.where(a == 1, np.array(CROWD)[near], 0)
+
+
+@njit
+def forest(a, r, t):
+    """Forest fire: 0 is bare, 1 to 6 a tree by age, 7 burning. Fire spreads to trees beside it."""
+    b = a.copy()
+    for y in range(H):
+        for x in range(W):
+            if a[y, x] == 7:
+                b[y, x] = 0
+            elif a[y, x] == 0:
+                b[y, x] = r[y, x] < 1024
+            else:
+                fire = (x > 0 and a[y, x - 1] == 7) or (x < W - 1 and a[y, x + 1] == 7)
+                fire |= (y > 0 and a[y - 1, x] == 7) or (y < H - 1 and a[y + 1, x] == 7)
+                if fire or r[y, x] < 4:
+                    b[y, x] = 7
+                elif a[y, x] < 6 and r[y, x] >= 61440:
+                    b[y, x] = a[y, x] + 1
+    return b
 
 
 RULES = {
@@ -126,6 +148,7 @@ RULES = {
     "ember": (ember, TONES, 1, 15),
     "mirrors": (mirrors, MAZE, 2, 1),
     "loom": (loom, TONES, 16, 8),
+    "forest": (forest, TREES, 7, 7),
     "lattice": (lattice, None, 2, 1),
 }
 
@@ -134,7 +157,7 @@ def strike(name, a):
     """Edit every fourth 8x8 block, in the way that suits the rule."""
     y, x = np.mgrid[:H, :W]
     where = ((x >> 3) + (y >> 3)) % 4 == 0
-    if name in ("topple", "ember"):
+    if name in ("topple", "ember", "forest"):
         a[where] = RULES[name][3]
     elif name == "spirals":
         a[where] = (a[where] + 4) % 8
@@ -167,7 +190,7 @@ def picture(name, a):
     )
     from monogreen import G  # pylint: disable=import-outside-toplevel
 
-    code = joined(a) if name == "lattice" else np.array(RULES[name][1])[a]
+    code = crowded(a) if name == "lattice" else np.array(RULES[name][1])[a]
     dots = np.unpackbits(np.array(G, np.uint8)[code & 127, :, None], axis=-1)
     dots ^= (code >> 7).astype(np.uint8)[..., None, None]
     return dots.transpose(0, 2, 1, 3).reshape(H * 8, W * 8).repeat(2, 0) * 255

@@ -45,27 +45,30 @@ arc = lambda cx, cy: g(
     lambda x, y: 3 <= ((x + 0.5 - cx) ** 2 + (y + 0.5 - cy) ** 2) ** 0.5 < 5
 )
 G[36], G[37], G[38], G[39] = arc(8, 8), arc(0, 8), arc(8, 0), arc(0, 0)
-G[40], G[41], G[42], G[43] = u(S, E), u(S, W), u(N, E), u(N, W)
-G[44], G[45], G[46], G[47] = u(N, S, E), u(N, S, W), u(S, E, W), u(N, E, W)
 for i in range(16):
     G[48 + i] = g(lambda x, y: i >> ((y >= 4) * 2 + (x >= 4)) & 1)
-G[64] = g(lambda x, y: (x // 2 + y // 2) & 1)
+G[40] = g(lambda x, y: (x // 2 + y // 2) & 1)
 r = lambda x, y: ((x - 3.5) ** 2 + (y - 3.5) ** 2) ** 0.5
-G[65] = g(lambda x, y: r(x, y) < 3.8)
-G[66] = g(lambda x, y: 2.4 < r(x, y) < 3.8)
-G[67] = g(lambda x, y: abs(x - 3.5) + abs(y - 3.5) <= 4)
-G[68] = g(lambda x, y: x + y < 8)
-G[69] = g(lambda x, y: x >= y)
-G[70] = g(lambda x, y: x <= y)
-G[71] = g(lambda x, y: x + y >= 7)
-for i in range(16):
-    G[80 + i] = u(*(arm for bit, arm in ((8, N), (4, S), (2, E), (1, W)) if i & bit))
-# Spirals: eight phases per shape
+G[41] = g(lambda x, y: r(x, y) < 3.8)
+G[42] = g(lambda x, y: 2.4 < r(x, y) < 3.8)
+G[43] = g(lambda x, y: abs(x - 3.5) + abs(y - 3.5) <= 4)
+G[44] = g(lambda x, y: x + y < 8)
+G[45] = g(lambda x, y: x >= y)
+G[46] = g(lambda x, y: x <= y)
+G[47] = g(lambda x, y: x + y >= 7)
+# Maze: a mirror each way, filled on the sides that walkers leave from
+for i in range(32):
+    lean, north, south, east, west = (i >> bit & 1 for bit in (4, 3, 2, 1, 0))
+    upper = north or (east if lean else west)
+    lower = south or (west if lean else east)
+    sides = (G[33], G[45], G[46]) if lean else (G[32], G[44], G[47])
+    G[64 + i] = G[8] if upper and lower else sides[1 if upper else 2 if lower else 0]
+# Eight phases for each shape of Spirals; the first two also serve Forest, and the first Lattice
 CYCLE = (
-    (0, 16, 32, 34, 64, 67, 65, 8),
+    (0, 16, 32, 34, 40, 43, 41, 8),
     (0, 1, 2, 3, 4, 5, 6, 8),
-    (0, 81, 83, 87, 95, 94, 92, 88),
-    (0, 19, 33, 64, 8, 71, 32, 16),
+    (0, 37, 36, 42, 45, 46, 41, 8),
+    (0, 19, 33, 40, 8, 47, 32, 16),
 )
 for i, code in enumerate(sum(CYCLE, ())):
     G[96 + i] = G[code]
