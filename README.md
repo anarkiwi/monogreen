@@ -54,6 +54,33 @@ and standalone routing are especially useful: please
 [open an issue](https://github.com/anarkiwi/monogreen/issues) with your firmware version, routing, video
 format and a photo or capture.
 
+## Automation
+
+Every control can be moved by the Videomancer's own modulators, or over USB or MIDI. These animations are
+captures of a real unit's HDMI output. The traces are the values the unit reported while it was recorded.
+
+**The unit's Free LFO** on Density and Level, with nothing sent from the computer:
+
+![Density and Level driven by the unit's LFO](docs/img/auto/lfo.png)
+
+**Piece**, stepped over USB. Each piece starts from what the last one left on screen:
+
+![All eight pieces in turn](docs/img/auto/pieces.png)
+
+**Rate and Phosphor**, ramped over USB:
+
+![Rate and Phosphor ramps](docs/img/auto/knobs.png)
+
+**Strike, Hold and Clear**. A strike flips blocks even while the piece is held:
+
+![Strike, Hold and Clear on Circuit](docs/img/auto/strikes.png)
+
+**Input picture**, a soft white disc. Mirror draws it in each shape, then the input gate confines Rings to it:
+
+![Mirror and the input gate](docs/img/auto/input.png)
+
+[docs/hardware.md](docs/hardware.md#automation) says how to record them again.
+
 ## Develop it
 
 Everything runs in one image, which holds the FPGA tools and the Videomancer SDK:

@@ -14,6 +14,7 @@ import json
 import subprocess
 import sys
 import time
+from contextlib import contextmanager
 from pathlib import Path
 
 import numpy as np
@@ -78,6 +79,22 @@ def apply(shell, values):
     return [m["o"] for m in shell.modulation_status()["modulators"]]
 
 
+@contextmanager
+def session(program, timing="1080p30"):
+    """The unit running a program and a recorder for it; Passthru and the manual values come back after."""
+    with open_shell(stall=STALL_S) as shell:
+        manual = shell.program_state()["m"]
+        try:
+            if program.endswith(".vmprog"):
+                stream(shell, Path(program))
+            else:
+                shell.load_program(program)
+            await_output(shell, timing)
+            yield shell, Recorder("/dev/video0", width=1920, height=1080, fps=30.0)
+        finally:
+            restore(shell, manual)
+
+
 def stills(take, rows, out):
     """Decode the listed capture indices of a take to PNG, in one pass."""
     order = sorted({row["capture"] for row in rows})
@@ -101,43 +118,29 @@ def stills(take, rows, out):
 
 def main(program, scenario, out, timing="1080p30"):
     """Load, record the scenario, restore the device, then write stills and steps.json."""
-    # pylint: disable=too-many-locals
     steps, out = json.loads(Path(scenario).read_text(encoding="utf-8")), Path(out)
     out.mkdir(parents=True, exist_ok=True)
-    recorder, take, rows = (
-        Recorder("/dev/video0", width=1920, height=1080, fps=30.0),
-        out / "take.mkv",
-        [],
-    )
-    with open_shell(stall=STALL_S) as shell:
-        manual = shell.program_state()["m"]
-        try:
-            if program.endswith(".vmprog"):
-                stream(shell, Path(program))
-            else:
-                shell.load_program(program)
-            await_output(shell, timing)
-            info = {
-                "fpga": shell.command("fpga", "status").json(),
-                "initial": shell.program_state()["m"],
-            }
-            info["variant"] = shell.command("fpga", "preferred-variant").payload
-            with recorder.recording(take, settle_s=5.0):
-                for step in tqdm(steps, desc="steps"):
-                    start = time.monotonic_ns()
-                    combined = apply(shell, step.get("set", {}))
-                    time.sleep(step["hold"])
-                    rows.append(
-                        {
-                            **step,
-                            "o": combined,
-                            "t0_ns": start,
-                            "t1_ns": time.monotonic_ns(),
-                        }
-                    )
-            info["video"] = shell.video_state().raw
-        finally:
-            restore(shell, manual)
+    take, rows = out / "take.mkv", []
+    with session(program, timing) as (shell, recorder):
+        info = {
+            "fpga": shell.command("fpga", "status").json(),
+            "initial": shell.program_state()["m"],
+        }
+        info["variant"] = shell.command("fpga", "preferred-variant").payload
+        with recorder.recording(take, settle_s=5.0):
+            for step in tqdm(steps, desc="steps"):
+                start = time.monotonic_ns()
+                combined = apply(shell, step.get("set", {}))
+                time.sleep(step["hold"])
+                rows.append(
+                    {
+                        **step,
+                        "o": combined,
+                        "t0_ns": start,
+                        "t1_ns": time.monotonic_ns(),
+                    }
+                )
+        info["video"] = shell.video_state().raw
     times = recorder.frame_log(take)["t_ns"]
     for row in rows:
         row["first"], row["capture"] = (
