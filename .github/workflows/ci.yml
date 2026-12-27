@@ -7,7 +7,7 @@ jobs:
   lint:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
       - run: pipx run black --check programs sim tools
       - run: pipx run clang-format --dry-run -Werror sim/h.cpp
       - run: pipx run pylint --disable=import-error --max-line-length=120 sim/still.py tools/*.py
@@ -15,7 +15,7 @@ jobs:
   build:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
       - uses: docker/setup-buildx-action@v3
       - uses: docker/build-push-action@v6
         with: {context: ., load: true, tags: monogreen, cache-from: type=gha, cache-to: "type=gha,mode=max"}
