@@ -2,7 +2,7 @@
 
 - **Cell memory, not a framebuffer.** 80x25 cells. Each holds the current glyph (8 bits, bit 7 =
   reverse), the previous glyph (8) and an age (4): 10 block RAMs, plus 2 for a 128-glyph ROM.
-- **Raster.** One raster, driven by a table per timing ID (`raster_of` in `monogrid.vhd`):
+- **Raster.** One raster, driven by a table per timing ID (`raster_of` in `monogreen.vhd`):
 
   | Format | Pixels per dot | Lines per dot | Picture | Side, top border |
   | --- | --- | --- | --- | --- |
@@ -28,7 +28,7 @@
   brightness; S10 lets a cell step only where it is in the upper half.
 - **No multipliers.** 32 brightness levels index a YUV table. `.u` carries Cr and `.v` Cb
   ([hardware.md](hardware.md#chroma-order)).
-- **Glyphs** are original geometry from `monogrid.py`. Do not import the Commodore character ROM.
+- **Glyphs** are original geometry from `monogreen.py`. Do not import the Commodore character ROM.
 
 The central idea: strikes edit what is already on screen and the piece then works over the edit, so the
 order of events shapes the picture.

@@ -6,7 +6,7 @@
 -- Software Foundation. It is distributed WITHOUT ANY WARRANTY. See LICENSE or
 -- <https://www.gnu.org/licenses/>.
 --
--- monogrid.vhd - 80x25 character screen for Videomancer
+-- monogreen.vhd - 80x25 character screen for Videomancer
 -- 640x200 dots, scaled by whole pixels to each format (raster_of) with black borders. Cells are
 -- updated below the picture, so no character ever tears.
 -- P1 piece  P2 step rate  P3 shape  P4 density  P5 phosphor  P6 scanline gap
@@ -18,9 +18,9 @@ library work;
 use work.core_pkg.all;
 use work.video_stream_pkg.all;
 use work.video_timing_pkg.all;
-use work.monogrid_rom_pkg.all;
+use work.monogreen_rom_pkg.all;
 
-architecture monogrid of program_top is
+architecture monogreen of program_top is
   constant C_PROCESSING_DELAY_CLKS : integer := 32;
   -- Sources disagree on whether the hardware swaps the two chroma channels
   -- (see HANDOFF.md). true = drive .u with Cr and .v with Cb. Settle by capture.

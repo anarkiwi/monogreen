@@ -9,7 +9,7 @@ RUN git init -q /opt/videomancer-sdk && cd /opt/videomancer-sdk \
 
 FROM debian:trixie-slim
 RUN apt-get update && apt-get install -y --no-install-recommends g++ make perl python3 python3-numpy python3-pytest \
-    python3-pytest-xdist python3-tomli && rm -rf /var/lib/apt/lists/*
+    python3-pytest-xdist python3-pil python3-tomli && rm -rf /var/lib/apt/lists/*
 COPY --from=fetch /opt/oss-cad-suite /opt/oss-cad-suite
 COPY --from=fetch /opt/videomancer-sdk /opt/videomancer-sdk
 ENV SDK=/opt/videomancer-sdk OSS=/opt/oss-cad-suite HOME=/tmp

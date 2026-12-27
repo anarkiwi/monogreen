@@ -2,6 +2,8 @@
 # SPDX-License-Identifier: GPL-3.0-only
 """Write a 1920x1080 RGB565 chroma test card to stdout, for the playout Pi's /dev/fb0.
 
+testcard.py [disc]   With "disc": a soft white disc on black, for the parts that follow input luma. Otherwise:
+
 Top half: eight solid patches, PATCHES left to right. Bottom half: mid luma, Cb rising along x and
 Cr rising along y.
 """
@@ -33,8 +35,17 @@ def card():
     return np.rint(np.concatenate([img, field])).clip(0, 255).astype(np.uint8)
 
 
+def disc():
+    """A soft white disc as (H, W, 3) uint8 RGB."""
+    y, x = np.ogrid[:H, :W]
+    luma = 255 * (1.15 - np.hypot(x - W / 2, y - H / 2) / 620)
+    return np.repeat(luma.clip(0, 255).astype(np.uint8)[..., None], 3, -1)
+
+
 if __name__ == "__main__":
-    r, g, b = np.moveaxis(card().astype(np.uint16), -1, 0)
+    r, g, b = np.moveaxis(
+        (disc() if sys.argv[1:] == ["disc"] else card()).astype(np.uint16), -1, 0
+    )
     sys.stdout.buffer.write(
         ((r >> 3) << 11 | (g >> 2) << 5 | b >> 3).astype("<u2").tobytes()
     )

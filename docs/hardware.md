@@ -40,6 +40,25 @@ as (0, 172, 0) at 480p and (0, 221, 130) at NTSC. The capture card returns one i
 time, so 1080i field order rests on CEA-861 and the simulation. Analog, dual and standalone routings are
 untested.
 
+## Automation
+
+`tools/automate.py` records the unit while `tools/clips.json` plays, reading all twelve outputs back about 140
+times a second. `tools/clip.py` draws the takes, and needs no hardware. With a rig, and the unit in Developer
+Mode:
+
+```sh
+tools/testcard.py disc | ssh pi@videopi 'cat > /dev/fb0'
+tools/rig /venv/bin/python tools/automate.py prebuilt/monogreen.vmprog tools/clips.json captures/auto
+tools/rig /venv/bin/python tools/clip.py programs/anarkiwi/monogreen/monogreen.toml docs/img/auto captures/auto/*.mkv
+```
+
+- With the unit's LFO on Level, captured brightness follows the reported output with a correlation of 0.999, 40 ms
+  behind. The traces are not shifted to hide that delay; one animation frame is 100 ms.
+- The animations show 10 of the 60 captures a second, scaled to 640x360 and 16 tones. `syncsummoner screen`
+  rates all five safe, at no more than 0.5 flashes a second. That does not cover the program at other settings.
+- Free LFO knobs: Time is speed, Space is depth with none at 512, and Slope is shape: 0 saw, 512 sine, 1023
+  half-rectified.
+
 ## Chroma order
 
 A program must drive `.u` with Cr and `.v` with Cb, so `C_SWAP_UV = true` is right.
@@ -52,7 +71,7 @@ A program must drive `.u` with Cr and `.v` with Cb, so `C_SWAP_UV = true` is rig
 Passthru shows the capture path keeps the order. Colorbars shows a program driving `.u` with Cb comes
 back with its chroma exchanged. Stills: [Passthru](img/passthru.png), [Colorbars](img/colorbars.png).
 
-Monogrid's lit dots capture as (50, 255, 99), against about (48, 250, 100) intended.
+Monogreen's lit dots capture as (50, 255, 99), against about (48, 250, 100) intended.
 
 ## Smoke test
 
@@ -67,7 +86,7 @@ The source was a bright disc on black. Full size: [Rings](img/rings.png), [Weave
 
 ```sh
 export RIG_IMAGE=anarkiwi/syncsummoner
-tools/rig /venv/bin/python tools/hwcheck.py prebuilt/monogrid.vmprog tools/smoke.json captures/smoke
+tools/rig /venv/bin/python tools/hwcheck.py prebuilt/monogreen.vmprog tools/smoke.json captures/smoke
 tools/testcard.py | ssh pi@videopi 'cat > /dev/fb0'
 tools/rig /venv/bin/python tools/chroma.py captures/Colorbars/still-001.png 8 100 500
 ```

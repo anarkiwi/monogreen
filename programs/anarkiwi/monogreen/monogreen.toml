@@ -3,8 +3,8 @@
 
 [program]
 processing_delay_clks = 32
-program_id = "com.anarkiwi.monogrid"
-program_name = "Monogrid"
+program_id = "com.anarkiwi.monogreen"
+program_name = "Monogreen"
 program_version = "0.3.0"
 abi_version = ">=1.0,<2.0"
 author = "anarkiwi"

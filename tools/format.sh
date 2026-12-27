@@ -6,4 +6,4 @@ if [ "$2" != - ]; then
   coproc MODE { ssh -o BatchMode=yes "$PI" "modetest -M vc4 -s 35@102:#$2"; }
   exec {hold}>&"${MODE[1]}"; trap 'echo >&$hold; exec {hold}>&-; wait' EXIT; sleep 4
 fi
-tools/rig /venv/bin/python tools/hwcheck.py "${4:-prebuilt/monogrid.vmprog}" "${5:-tools/formats.json}" "$3" "$1"
+tools/rig /venv/bin/python tools/hwcheck.py "${4:-prebuilt/monogreen.vmprog}" "${5:-tools/formats.json}" "$3" "$1"
