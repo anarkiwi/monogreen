@@ -33,7 +33,7 @@ You need a Videomancer with a valid video input, for sync and for the parts that
 | P4 | Density: share of cells that change per step; growth in Forest, walkers in Maze, thinning in Plume |
 | P5 | Phosphor length |
 | P6 | Scanline depth (not at 480i or 576i) |
-| S7 | Strike, on either edge: flips blocks, and in all but Plume and Mirror changes what they do next |
+| S7 | Strike, on either edge: flips ragged patches, and in all but Plume and Mirror changes what they do next |
 | S8 | Strike every 16 steps |
 | S9 | Hold |
 | S10 | Input gate: cells change only where the input is bright |
@@ -75,7 +75,7 @@ captures of a real unit's HDMI output. The traces are the values the unit report
 
 ![Rate and Phosphor ramps](docs/img/auto/knobs.png)
 
-**Strike, Hold and Clear**. A strike flips blocks, and sets Forest alight, even while the piece is held:
+**Strike, Hold and Clear**. A strike sets patches of Forest alight, even while the piece is held:
 
 ![Strike, Hold and Clear on Forest](docs/img/auto/strikes.png)
 

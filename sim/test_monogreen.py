@@ -101,6 +101,19 @@ def test_strike_inverts_whole_cells_under_hold():
     assert set(np.unique(changed)) == {0.0, 1.0}
 
 
+@pytest.mark.parametrize("piece", [SPIRALS, SWELL])
+def test_strikes_fall_in_irregular_patches(piece):
+    regs = held(running(piece))
+    struck = (*regs[:6], regs[6] ^ STRIKE, regs[7])
+    before, after = (
+        dots(picture(piece, "480p", tail=tail), "480p") for tail in ((), (struck,) * 2)
+    )
+    hit = (before != after).reshape(25, 8, 80, 8).any((1, 3))
+    assert 0.1 < hit.mean() < 0.35
+    assert len(np.unique(hit[hit.any(1)], axis=0)) > 10
+    assert len(np.unique(hit[:, hit.any(0)], axis=1).T) > 10
+
+
 def unstruck(piece, periods, fmt="480p", toggles=0, shape=0):
     """The dots of a piece run without strikes, then held."""
     regs = (PIECES[piece][0], 1023, shape, 1023, 0, 600, toggles, 1023)

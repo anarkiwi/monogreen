@@ -106,7 +106,10 @@ architecture monogreen of program_top is
   signal c_age : unsigned(3 downto 0) := (others => '0');
   signal lfsr : std_logic_vector(15 downto 0) := x"ACE1";
   signal rnd : std_logic_vector(15 downto 0) := (others => '0');
-  signal seed : unsigned(5 downto 0) := (others => '0');
+  -- Strikes, and the patches that restart an automaton, fall where three slanting waves add up high
+  type t_slants is array (0 to 2) of unsigned(7 downto 0);
+  signal seeds, slant : t_slants := (others => (others => '0'));
+  signal blob : unsigned(8 downto 0) := (others => '0');
   signal piece : unsigned(2 downto 0) := (others => '0');
   signal shape : unsigned(1 downto 0) := (others => '0');
   signal wave1, wave2, height : unsigned(7 downto 0) := (others => '0');
@@ -115,16 +118,14 @@ architecture monogreen of program_top is
   -- Working memory. Each piece uses its own part:
   --   0 to 79   automata: the row above before this pass.  Plasma: the column buffer
   --   128..152  Plasma: the row buffer
-  --   192..255  Swell: how far strikes have moved each 8x8 block in time
+  --   160..239  Swell: how far strikes have moved each column in time
   type t_aux is array (0 to 255) of byte;
   signal m_aux : t_aux := (others => (others => '0'));
   signal a_addr, a_waddr : unsigned(7 downto 0) := (others => '0');
   signal a_we : std_logic := '0';
   signal q_aux, a_wdata : byte := (others => '0');
-  signal tb, moved : unsigned(7 downto 0) := (others => '0');  -- block time, and its offset from t
+  signal tb, moved : unsigned(7 downto 0) := (others => '0');  -- column time, and its offset from t
   signal nucleus, bolt, renew, patch : std_logic := '0';
-  signal patch_x : unsigned(2 downto 0) := (others => '0');
-  signal patch_y : unsigned(1 downto 0) := (others => '0');
   -- Plasma: wave phases for this cell, this row and this step, and the buffers' values
   type t_phase is array (0 to 3) of unsigned(7 downto 0);
   signal px, py, pt : t_phase := (others => (others => '0'));
@@ -338,8 +339,9 @@ begin
         shape <= unsigned(registers_in(2)(9 downto 8));
         preset <= unsigned(registers_in(2)(9 downto 8)) xor phrase;
         step <= '0'; strike <= '0'; renew <= '0';
+        seeds <= (unsigned(lfsr(7 downto 0)), unsigned(lfsr(15 downto 8)), unsigned(lfsr(11 downto 4)));
         s7_d <= registers_in(6)(0);
-        if s7_d /= registers_in(6)(0) then strike <= '1'; seed <= unsigned(lfsr(5 downto 0)); end if;
+        if s7_d /= registers_in(6)(0) then strike <= '1'; end if;
         if registers_in(6)(2) = '0' then
           if fcnt >= not unsigned(registers_in(1)(9 downto 6)) then
             fcnt <= (others => '0'); step <= '1'; t <= t + 1;
@@ -349,10 +351,8 @@ begin
             end loop;
             if t(6 downto 0) = 127 then
               phrase <= unsigned(lfsr(1 downto 0)); renew <= '1';
-              if unsigned(lfsr(4 downto 2)) > 4 then patch_x <= unsigned(lfsr(4 downto 2)) - 4; else patch_x <= unsigned(lfsr(4 downto 2)); end if;
-              if lfsr(6 downto 5) = "11" then patch_y <= "01"; else patch_y <= unsigned(lfsr(6 downto 5)); end if;
             end if;
-            if registers_in(6)(1) = '1' and t(3 downto 0) = 15 then strike <= '1'; seed <= unsigned(lfsr(5 downto 0)); end if;
+            if registers_in(6)(1) = '1' and t(3 downto 0) = 15 then strike <= '1'; end if;
           else fcnt <= fcnt + 1; end if;
         end if;
         agediv <= agediv + 1;
@@ -368,12 +368,15 @@ begin
             if automaton = '1' then a_addr <= '0' & x;
             elsif piece = PLASMA then
               if y = 0 and step = '1' then a_addr <= '0' & (x + 1); else a_addr <= '0' & x; end if;
-            else a_addr <= "11" & y(4 downto 3) & x(6 downto 3); end if;
+            else a_addr <= ('0' & x) + 160; end if;
             if x = 0 then
               if y = 0 then py <= (pt(2), pt(3), others => (others => '0')); end if;
               px <= (pt(0), pt(1), others => (others => '0'));
             end if;
           when 1 =>
+            slant(0) <= (x(4 downto 0) & "000") + ('0' & y & "00") + seeds(0);
+            slant(1) <= (y(3 downto 0) & "0000") - (x(5 downto 0) & "00") + seeds(1);
+            slant(2) <= (x(5 downto 0) & "00") + (x & '0') + (y & "000") + ("00" & y & '0') + seeds(2);
             wx <= (triangle(px(0)) + triangle(px(1))) srl 4;
             wy <= (triangle(py(0)) + triangle(py(1))) srl 4;
           when 2 =>
@@ -393,8 +396,9 @@ begin
               when "10" => wave1 <= shift_left(xw, 2) + xw + tw; wave2 <= shift_left(xw, 1) - tb;
               when others => wave1 <= shift_left(xw, 3) + tw; wave2 <= shift_left(xw, 1) + xw - tb;
             end case;
-            -- a strike bends the column buffer, 16 columns at a time
-            if piece = PLASMA and y = 0 and strike = '1' and (x(4) xor seed(0)) = '1' then bx <= bx + 64; end if;
+            blob <= resize(triangle(slant(0)), 9) + triangle(slant(1)) + triangle(slant(2)) + unsigned(rnd(12 downto 8));
+            -- a strike bends the column buffer along the first wave
+            if piece = PLASMA and y = 0 and strike = '1' then bx <= bx + shift_right(triangle(slant(0)), 1); end if;
             -- Plume spreads sideways away from the centre, or rises
             case shape is
               when "00" => side <= rnd(8) and rnd(10);
@@ -427,7 +431,7 @@ begin
             if lfsr(13 downto 0) = "00000000000000" then bolt <= '1'; else bolt <= '0'; end if;
           when 7 =>
             if y = 24 then below_c <= x"00"; else below_c <= q_cur; end if;
-            if renew = '1' and x(6 downto 4) = patch_x and y(4 downto 3) = patch_y then patch <= '1'; else patch <= '0'; end if;
+            if renew = '1' and blob >= 288 then patch <= '1'; else patch <= '0'; end if;
             g_tone <= std_logic_vector(to_unsigned(C_TONE(to_integer(shape & tone_in)), 8));
           when 8 =>
             -- Spirals: a cell takes the next phase when a neighbour is already there, or rarely by itself.
@@ -498,7 +502,7 @@ begin
             else g_plume <= nb; end if;
           when 9 =>
             gate <= step and (not registers_in(6)(3) or c_luma(3));
-            inv <= strike and (x(4) xor seed(0)) and (y(3) xor seed(1)) and (x(3) or seed(2));
+            inv <= strike and blob(8);
           when 10 =>
             g_new <= c_cur;
             if gate = '1' then
@@ -539,10 +543,11 @@ begin
               when PLASMA => a_we <= '1';
                 if y = 0 then a_waddr <= '0' & x; a_wdata <= std_logic_vector(bx);
                 else a_waddr <= "100" & y; a_wdata <= std_logic_vector(by); end if;
-              when others => -- in the last cell of each block
-                a_waddr <= "11" & y(4 downto 3) & x(6 downto 3); a_wdata <= std_logic_vector(moved);
-                if x(2 downto 0) = 7 and (y(2 downto 0) = 7 or y = 24) then a_we <= '1'; end if;
-                if inv = '1' then a_wdata <= std_logic_vector(moved + 40);
+              when others => -- once per column, in the last row
+                a_waddr <= ('0' & x) + 160; a_wdata <= std_logic_vector(moved);
+                if y = 24 then a_we <= '1'; end if;
+                if strike = '1' then
+                  if moved < shift_right(triangle(slant(0)), 1) then a_wdata <= std_logic_vector(shift_right(triangle(slant(0)), 1)); end if;
                 elsif step = '1' and t(0) = '1' and moved /= 0 then a_wdata <= std_logic_vector(moved - 1); end if;
             end case;
             if registers_in(6)(4) = '1' then a_wdata <= x"00"; end if;
