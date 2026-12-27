@@ -1,0 +1,100 @@
+# SPDX-License-Identifier: GPL-3.0-only
+"""Simulated pictures: every format shows the same 640x200 dots, at either vsync polarity."""
+
+import functools
+
+import numpy as np
+import pytest
+
+from still import PIECES, SIZES, simulate
+
+# format: pixels per dot, frame lines per dot, left border, top border
+DOTS = {
+    "1080p": (3, 5, 0, 40),
+    "1080i": (3, 5, 0, 40),
+    "720p": (2, 3, 0, 60),
+    "576p": (1, 2, 40, 88),
+    "480p": (1, 2, 40, 40),
+    "576i": (1, 2, 40, 88),
+    "480i": (1, 2, 40, 40),
+}
+STRIKE, HOLD, CLEAR = 1, 4, 16
+REFERENCE = "480p"
+# periods each piece runs: Drift and Automaton enter from an edge
+RUN = (6, 6, 20, 20)
+
+
+def running(piece):
+    """A piece's registers at the fastest step rate, struck."""
+    regs = PIECES[piece]
+    return (regs[0], 1023, *regs[2:6], regs[6] | STRIKE, regs[7])
+
+
+def held(regs):
+    """The same registers with the picture held."""
+    return (*regs[:6], regs[6] | HOLD, regs[7])
+
+
+@functools.cache
+def picture(piece, fmt, *flags, tail=()):
+    """A piece stepping every period with one strike, two held periods to fill both fields, then ``tail``."""
+    regs = running(piece)
+    unstruck = (*regs[:6], regs[6] ^ STRIKE, regs[7])
+    raw = simulate(
+        [unstruck] * 2 + [regs] * RUN[piece] + [held(regs)] * 2 + list(tail),
+        fmt,
+        *flags
+    )
+    width, height = SIZES[fmt]
+    return np.frombuffer(raw, np.uint8).reshape(height, width, 3)
+
+
+def lit(img):
+    """Mask of full-brightness green."""
+    return img[..., 1] > 240
+
+
+def dots(img, fmt):
+    """The 640x200 lit mask, from the top left pixel of every dot."""
+    across, down, left, top = DOTS[fmt]
+    return lit(img)[top : top + 200 * down : down, left : left + 640 * across : across]
+
+
+@pytest.mark.parametrize("piece", range(4))
+@pytest.mark.parametrize("fmt", [f for f in DOTS if f != REFERENCE])
+def test_every_format_shows_the_same_dots(piece, fmt):
+    reference = dots(picture(piece, REFERENCE), REFERENCE)
+    assert 0.02 < reference.mean() < 0.98
+    np.testing.assert_array_equal(dots(picture(piece, fmt), fmt), reference)
+
+
+@pytest.mark.parametrize("fmt", DOTS)
+def test_dots_are_solid_and_borders_black(fmt):
+    img = picture(0, fmt)
+    across, down, left, top = DOTS[fmt]
+    window = img[top : top + 200 * down, left : left + 640 * across]
+    assert np.count_nonzero(img) == np.count_nonzero(window)
+    np.testing.assert_array_equal(window, np.repeat(window[:, ::across], across, 1))
+
+
+@pytest.mark.parametrize("fmt", DOTS)
+def test_vsync_polarity_does_not_matter(fmt):
+    np.testing.assert_array_equal(picture(0, fmt), picture(0, fmt, "vsync-high"))
+
+
+@pytest.mark.parametrize("fmt", ["480p", "1080i"])
+def test_clear_and_level_reach_black(fmt):
+    regs = held(running(0))
+    cleared = (*regs[:6], regs[6] | CLEAR, regs[7])
+    dark = (*regs[:7], 0)
+    assert not lit(picture(0, fmt, tail=(cleared,) * 3)).any()
+    assert not picture(0, fmt, tail=(dark,) * 3).any()
+
+
+def test_strike_inverts_whole_cells_under_hold():
+    regs = held(running(0))
+    struck = (*regs[:6], regs[6] ^ STRIKE, regs[7])
+    before = dots(picture(0, "480p"), "480p")
+    after = dots(picture(0, "480p", tail=(struck,) * 2), "480p")
+    changed = (before != after).reshape(25, 8, 80, 8).mean((1, 3))
+    assert set(np.unique(changed)) == {0.0, 1.0}

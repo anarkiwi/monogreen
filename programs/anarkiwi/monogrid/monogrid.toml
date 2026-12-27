@@ -1,0 +1,104 @@
+# Copyright (C) 2026 anarkiwi
+# SPDX-License-Identifier: GPL-3.0-only
+
+[program]
+processing_delay_clks = 32
+program_id = "com.anarkiwi.monogrid"
+program_name = "Monogrid"
+program_version = "0.2.0"
+abi_version = ">=1.0,<2.0"
+author = "anarkiwi"
+license = "GPL-3.0"
+categories = ["Computer", "Pattern"]
+program_type = "synthesis"
+description = "Green-screen character machine: an 80x25 screen with memory, phosphor glow, four pieces and strikes that edit the picture."
+hardware_compatibility = ["rev_b"]
+core = "yuv444_30b"
+url = "https://github.com/anarkiwi/monogreen"
+
+[[parameter]]
+parameter_id = "rotary_potentiometer_1"
+name_label = "Piece"
+value_labels = ["Rings", "Weave", "Drift", "Automaton"]
+initial_value_label = "Rings"
+
+[[parameter]]
+parameter_id = "rotary_potentiometer_2"
+name_label = "Rate"
+control_mode = "linear"
+display_min_value = 0
+display_max_value = 100
+initial_value = 900
+suffix_label = "%"
+
+[[parameter]]
+parameter_id = "rotary_potentiometer_3"
+name_label = "Shape"
+value_labels = ["A", "B", "C", "D"]
+initial_value_label = "A"
+
+[[parameter]]
+parameter_id = "rotary_potentiometer_4"
+name_label = "Density"
+control_mode = "linear"
+display_min_value = 0
+display_max_value = 100
+initial_value = 900
+suffix_label = "%"
+
+[[parameter]]
+parameter_id = "rotary_potentiometer_5"
+name_label = "Phosphor"
+control_mode = "linear"
+display_min_value = 0
+display_max_value = 100
+initial_value = 384
+suffix_label = "%"
+
+[[parameter]]
+parameter_id = "rotary_potentiometer_6"
+name_label = "Scanlines"
+control_mode = "linear"
+display_min_value = 0
+display_max_value = 100
+initial_value = 640
+suffix_label = "%"
+
+[[parameter]]
+parameter_id = "toggle_switch_7"
+name_label = "Strike"
+value_labels = ["A", "B"]
+initial_value_label = "A"
+
+[[parameter]]
+parameter_id = "toggle_switch_8"
+name_label = "Auto Strike"
+value_labels = ["Off", "On"]
+initial_value_label = "On"
+
+[[parameter]]
+parameter_id = "toggle_switch_9"
+name_label = "Hold"
+value_labels = ["Run", "Hold"]
+initial_value_label = "Run"
+
+[[parameter]]
+parameter_id = "toggle_switch_10"
+name_label = "Unused"
+value_labels = ["Off", "On"]
+initial_value_label = "Off"
+
+[[parameter]]
+parameter_id = "toggle_switch_11"
+name_label = "Clear"
+value_labels = ["Off", "Clear"]
+initial_value_label = "Off"
+
+[[parameter]]
+parameter_id = "linear_potentiometer_12"
+name_label = "Level"
+control_mode = "linear"
+display_min_value = 0
+display_max_value = 100
+initial_value = 1023
+suffix_label = "%"
